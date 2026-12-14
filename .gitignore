@@ -1,0 +1,25 @@
+# Compiled binaries & debug symbols
+bin/
+odin-lab-server
+server.bin
+starter-project.bin
+*.dSYM/
+*.exe
+*.out
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Dependencies & local logs
+node_modules/
+*.log
+*.tmp
+
+# Internal planning & exploration drafts
+docs/plans/
+design-demos/

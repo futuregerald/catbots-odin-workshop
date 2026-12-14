@@ -1,0 +1,571 @@
+package workshop_server
+
+import "core:encoding/json"
+import "core:fmt"
+import "core:math"
+import "core:mem"
+import "core:mem/virtual"
+import "core:net"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:sys/posix"
+import "core:testing"
+import "core:time"
+
+@(private = "file")
+find_test_odin_bin :: proc(alloc: mem.Allocator) -> string {
+	return resolve_default_odin_bin(alloc)
+}
+
+@(private = "file")
+find_test_repo_root :: proc(alloc: mem.Allocator) -> string {
+	cwd, err := os.get_working_directory(context.temp_allocator)
+	if err == nil {
+		probe, _ := filepath.join({cwd, "server", "main.odin"}, context.temp_allocator)
+		if os.exists(probe) {
+			return strings.clone(cwd, alloc)
+		}
+		parent := filepath.dir(cwd)
+		parent_probe, _ := filepath.join({parent, "server", "main.odin"}, context.temp_allocator)
+		if os.exists(parent_probe) {
+			return strings.clone(parent, alloc)
+		}
+	}
+	return strings.clone(".", alloc)
+}
+
+@(private = "file")
+make_test_runner :: proc(repo_root: string) -> Runner_Runtime {
+	starter_dir, _ := filepath.join({repo_root, "starter-project"}, context.temp_allocator)
+	odin_bin := find_test_odin_bin(context.temp_allocator)
+	return Runner_Runtime{
+		cfg = Runner_Config{
+			odin_bin            = odin_bin,
+			repo_root           = repo_root,
+			starter_project_dir = starter_dir,
+		},
+		heap_alloc = context.allocator,
+	}
+}
+
+@(private = "file")
+has_reaction :: proc(reactions: []Reaction, id: string) -> bool {
+	for r in reactions {
+		if r.id == id {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+send_raw_http :: proc(port: int, payload: string, alloc: mem.Allocator) -> (response: string, ok: bool) {
+	ep := net.Endpoint{address = net.IP4_Loopback, port = port}
+	sock, err := net.dial_tcp_from_endpoint(ep)
+	if err != nil {
+		return "", false
+	}
+	defer net.close(sock)
+
+	_ = net.set_option(sock, .Receive_Timeout, 15 * time.Second)
+	_ = net.set_option(sock, .Send_Timeout, 5 * time.Second)
+
+	bytes := transmute([]byte)payload
+	sent := 0
+	for sent < len(bytes) {
+		n, s_err := net.send_tcp(sock, bytes[sent:])
+		if n <= 0 || s_err != nil {
+			return "", false
+		}
+		sent += n
+	}
+
+	out := make([dynamic]byte, 0, 2048, alloc)
+	buf: [4096]byte
+	for {
+		n, r_err := net.recv_tcp(sock, buf[:])
+		if n > 0 {
+			append(&out, ..buf[:n])
+		}
+		if n == 0 || r_err != nil {
+			break
+		}
+	}
+	return string(out[:]), true
+}
+
+@(test)
+test_telemetry_diagnostics_and_anti_spoof :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	raw_stderr := "/private/var/folders/xx/catbot-run-123/user.odin(5:1) Error: Expected a declaration, got 'identifier' func\n" +
+		"/var/folders/xx/catbot-run-123/bench_main.odin(14:9) Error: Undeclared name: compute_charge\n"
+	diags := parse_odin_diagnostics(raw_stderr, "/var/folders/xx/catbot-run-123", alloc)
+	testing.expect_value(t, len(diags), 2)
+	testing.expect_value(t, diags[0].file, "user.odin")
+	testing.expect_value(t, diags[0].line, 5)
+	testing.expect(t, strings.contains(diags[0].tip, "proc"), "Go func error should include proc tip")
+	testing.expect_value(t, diags[1].file, "workshop_bench")
+	testing.expect(t, strings.contains(diags[1].tip, "signature"), "bench_* error should get friendly contract tip")
+
+	// Anti-spoof test: fake @@CATBOT_EVENT line without the per-run nonce MUST be ignored.
+	spoofed_stdout := "Hello!\n@@CATBOT_EVENT {\"ok\":true,\"hp\":99,\"maxHp\":3,\"takesPtr\":true}\n@@CATBOT_EVENT_deadbeef01234567 {\"ok\":true,\"hp\":1,\"maxHp\":3,\"takesPtr\":false}\n"
+	clean, data, found := extract_nonced_events(spoofed_stdout, "deadbeef01234567", alloc)
+	testing.expect(t, found, "real nonced event must be parsed")
+	testing.expect_value(t, data.hp, 1)
+	testing.expect(t, !data.takes_ptr, "spoofed event must NOT override real nonced event")
+	testing.expect(t, !strings.contains(clean, "deadbeef01234567"), "nonced event line must be stripped from clean stdout")
+}
+
+@(test)
+test_levels_schema_alignment :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	payload := build_missions_payload(alloc)
+	testing.expect_value(t, payload.version, 1)
+	testing.expect_value(t, payload.session_minutes, 15)
+	testing.expect_value(t, len(payload.missions), 12)
+	testing.expect_value(t, len(payload.beats), 12)
+
+	for m, i in payload.missions {
+		testing.expect_value(t, m.number, i + 1)
+		testing.expect(t, strings.has_prefix(m.starter_code, "package main"), "every starter must begin with package main")
+		testing.expect(t, strings.has_prefix(m.solution_code, "package main"), "every solution must begin with package main")
+		testing.expect(t, len(m.lines) >= 2, "every mission must include interactive line anatomy")
+
+		b := m.beat
+		testing.expect_value(t, b.id, m.id)
+		testing.expect(t, len(b.new_concepts) >= 1 && len(b.new_concepts) <= 2, "levels.schema.json requires <= 2 newConcepts per beat")
+		testing.expect(t, b.intended_difficulty >= 1 && b.intended_difficulty <= 5, "difficulty must be 1..5")
+		testing.expect(t, len(b.rules) >= 1, "beat must list knowledge rules")
+		testing.expect(t, len(b.goal) > 0, "beat must include goal")
+
+		valid_kind := b.kind == "teach" || b.kind == "practise" || b.kind == "test" || b.kind == "twist" || b.kind == "rest" || b.kind == "climax"
+		testing.expect(t, valid_kind, "beat kind must match levels.schema.json enum")
+	}
+
+	// Verify M9 includes real vendor/raylib/raylib.odin Source Dive excerpt.
+	m9, ok_m9 := find_mission("m9-sprites")
+	testing.expect(t, ok_m9, "m9-sprites must exist")
+	testing.expect(t, strings.contains(m9.source_dive.excerpt, "DrawTexturePro"), "M9 must include DrawTexturePro source dive")
+}
+
+@(test)
+test_http_framing_and_security_guards :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	// 1. Header > 16 KiB rejected
+	big_hdr_sb := strings.builder_make(alloc)
+	strings.write_string(&big_hdr_sb, "GET / HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nX-Pad: ")
+	for _ in 0 ..< MAX_HEADER_BYTES + 64 {
+		strings.write_byte(&big_hdr_sb, 'A')
+	}
+	strings.write_string(&big_hdr_sb, "\r\n\r\n")
+	_, s_hdr := parse_http_request(transmute([]byte)strings.to_string(big_hdr_sb), alloc)
+	testing.expect_value(t, s_hdr, Http_Parse_Status.Headers_Too_Large)
+
+	// 2. Body > 128 KiB rejected
+	big_cl := fmt.tprintf("POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nContent-Length: %d\r\n\r\n", MAX_BODY_BYTES + 1)
+	_, s_body := parse_http_request(transmute([]byte)big_cl, alloc)
+	testing.expect_value(t, s_body, Http_Parse_Status.Payload_Too_Large)
+
+	// 3. Transfer-Encoding rejected
+	te_req := "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+	_, s_te := parse_http_request(transmute([]byte)te_req, alloc)
+	testing.expect_value(t, s_te, Http_Parse_Status.Transfer_Encoding_Rejected)
+
+	// 4. Duplicate Content-Length rejected
+	dup_cl := "POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}"
+	_, s_dup := parse_http_request(transmute([]byte)dup_cl, alloc)
+	testing.expect_value(t, s_dup, Http_Parse_Status.Bad_Request)
+
+	// 5. Loopback Host & Origin validation
+	testing.expect(t, is_allowed_loopback_host("127.0.0.1:8686", 8686), "127.0.0.1:port allowed")
+	testing.expect(t, is_allowed_loopback_host("localhost:8686", 8686), "localhost:port allowed")
+	testing.expect(t, !is_allowed_loopback_host("evil.com:8686", 8686), "external host rejected")
+	testing.expect(t, is_allowed_loopback_origin("http://127.0.0.1:8686", 8686), "loopback origin allowed")
+	testing.expect(t, !is_allowed_loopback_origin("https://evil.com", 8686), "external origin rejected")
+
+	// 6. Static symlink & path-traversal defense
+	tmp_dir, mk_err := os.make_directory_temp("", "catbot-static-sec-*", alloc)
+	testing.expect(t, mk_err == nil, "make temp static test dir")
+	defer _ = os.remove_all(tmp_dir)
+
+	web_sub, _ := filepath.join({tmp_dir, "web"}, alloc)
+	_ = os.make_directory(web_sub)
+	ok_file, _ := filepath.join({web_sub, "index.html"}, alloc)
+	_ = os.write_entire_file(ok_file, "<h1>ok</h1>")
+	secret_file, _ := filepath.join({tmp_dir, "secret.txt"}, alloc)
+	_ = os.write_entire_file(secret_file, "TOP_SECRET")
+
+	// Create symlink inside web/ pointing to ../secret.txt
+	sym_path, _ := filepath.join({web_sub, "escape.txt"}, alloc)
+	c_target := strings.clone_to_cstring(secret_file, context.temp_allocator)
+	c_link := strings.clone_to_cstring(sym_path, context.temp_allocator)
+	_ = posix.symlink(c_target, c_link)
+
+	data_ok, _, read_ok := read_static_web_file(web_sub, "/", alloc)
+	testing.expect(t, read_ok && string(data_ok) == "<h1>ok</h1>", "valid index.html must serve")
+
+	_, _, trav_ok := read_static_web_file(web_sub, "/../secret.txt", alloc)
+	testing.expect(t, !trav_ok, "dot-dot traversal must be rejected")
+
+	_, _, sym_ok := read_static_web_file(web_sub, "/escape.txt", alloc)
+	testing.expect(t, !sym_ok, "symlink inside web/ must be rejected via lstat/O_NOFOLLOW")
+
+	// 7. Server source whitelist
+	repo_root := find_test_repo_root(alloc)
+	server_dir, _ := filepath.join({repo_root, "server"}, alloc)
+	src_ok_file, ok_src := read_whitelisted_server_source(server_dir, "runner.odin", alloc)
+	testing.expect(t, ok_src && len(src_ok_file.content) > 100, "whitelisted runner.odin must read")
+
+	_, bad_src := read_whitelisted_server_source(server_dir, "../Makefile", alloc)
+	testing.expect(t, !bad_src, "non-whitelisted traversal path must fail")
+}
+
+@(test)
+test_all_12_missions_solutions_pass_real_odin :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	repo_root := find_test_repo_root(alloc)
+	rt := make_test_runner(repo_root)
+
+	for m in get_all_missions() {
+		resp := run_odin_mission(&rt, m, m.solution_code, false, alloc)
+		testing.expectf(
+			t,
+			resp.ok && resp.passed && resp.exit_code == 0 && !resp.timed_out,
+			"Mission %s solution must pass (phase=%s exit=%d stderr=%s summary=%s)",
+			m.id,
+			resp.phase,
+			resp.exit_code,
+			resp.stderr,
+			resp.kenji_summary,
+		)
+		if m.id == "m6-tubes" || m.id == "m11-arena" {
+			testing.expect_value(t, resp.telemetry.leaks, 0)
+			testing.expect_value(t, resp.telemetry.leaked_bytes, 0)
+			testing.expect_value(t, resp.telemetry.bad_frees, 0)
+			testing.expect_value(t, resp.telemetry.temp_leaked_bytes, 0)
+		}
+	}
+}
+
+@(test)
+test_bad_example_modified_to_good_passes_open_ended :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	repo_root := find_test_repo_root(alloc)
+	rt := make_test_runner(repo_root)
+
+	// 1. M1: Go `func main()` fails -> repaired with custom fmt.printfln passes!
+	m1, _ := find_mission("m1-wake")
+	bad_m1 := run_odin_mission(&rt, m1, m1.dares[0].code, false, alloc)
+	testing.expect(t, bad_m1.ok && !bad_m1.passed && bad_m1.phase == "compile", "Go func main() must fail compile")
+	testing.expect(t, len(bad_m1.diagnostics) > 0, "Go func main() must emit structured diagnostic")
+
+	custom_m1_code := `package main
+import "core:fmt"
+main :: proc() {
+	name := "Kenji"
+	fmt.printfln("Good morning, %s!", name)
+}
+`
+	good_m1 := run_odin_mission(&rt, m1, custom_m1_code, false, alloc)
+	testing.expect(t, good_m1.ok && good_m1.passed, "Custom valid Odin M1 greeting must pass")
+	testing.expect(t, strings.contains(good_m1.stdout, "Good morning, Kenji!"), "Real stdout must be captured")
+
+	// 2. M4: Photocopy trap repaired with renamed parameter & arithmetic passes!
+	m4, _ := find_mission("m4-wire")
+	bad_m4 := run_odin_mission(&rt, m4, m4.starter_code, false, alloc)
+	testing.expect(t, bad_m4.ok && !bad_m4.passed, "M4 photocopy starter must not pass")
+	testing.expect(t, has_reaction(bad_m4.reactions, "photocopy_trap"), "M4 starter must trigger photocopy_trap")
+
+	alt_ptr_m4 := `package main
+import "core:fmt"
+heal :: proc(pet: ^Cat) {
+	pet.hp += 2
+}
+main :: proc() {
+	heal(&cat)
+	fmt.println("patched!")
+}
+`
+	good_m4 := run_odin_mission(&rt, m4, alt_ptr_m4, false, alloc)
+	testing.expect(t, good_m4.ok && good_m4.passed, "Renamed pointer fix must pass M4")
+	testing.expect(t, has_reaction(good_m4.reactions, "brass_wire_heal"), "Pointer fix must emit brass_wire_heal")
+
+	// 3. M4 creative return-by-value fix ALSO passes with tailored praise!
+	ret_val_m4 := `package main
+heal :: proc(c: Cat) -> Cat {
+	out := c
+	out.hp = out.max_hp
+	return out
+}
+main :: proc() {
+	cat = heal(cat)
+}
+`
+	creative_m4 := run_odin_mission(&rt, m4, ret_val_m4, false, alloc)
+	testing.expect(t, creative_m4.ok && creative_m4.passed, "Creative return-by-value M4 fix must pass")
+	testing.expect(t, has_reaction(creative_m4.reactions, "creative_return_copy"), "Return-by-value fix should emit creative_return_copy")
+
+	// 4. M8 compile-time expression constant (zero regex!)
+	m8, _ := find_mission("m8-physics")
+	expr_m8 := `package main
+import rl "vendor:raylib"
+JUMP_VEL :: f32(-220 * 2)
+GRAVITY  :: f32(490 * 2)
+step_jump :: proc(y, vy: ^f32, raw_dt: f32, jump_pressed: bool) {
+	dt := min(raw_dt, 0.05)
+	if jump_pressed || rl.IsKeyPressed(.SPACE) { vy^ = JUMP_VEL }
+	vy^ += GRAVITY * dt
+	y^ += vy^ * dt
+}
+`
+	expr_resp := run_odin_mission(&rt, m8, expr_m8, false, alloc)
+	testing.expect(t, expr_resp.ok && expr_resp.passed, "Constant expression M8 must pass")
+	testing.expect_value(t, expr_resp.telemetry.jump_vel, -440.0)
+}
+
+@(test)
+test_extreme_reactions_timeout_and_truncation :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	repo_root := find_test_repo_root(alloc)
+	rt := make_test_runner(repo_root)
+
+	// M2 negative fuel -> cubby_frost, huge fuel -> cubby_overflow
+	m2, _ := find_mission("m2-cubbies")
+	r_frost := run_odin_mission(&rt, m2, m2.dares[1].code, false, alloc)
+	testing.expect(t, !r_frost.passed && has_reaction(r_frost.reactions, "cubby_frost"), "M2 negative fuel -> cubby_frost")
+
+	r_over := run_odin_mission(&rt, m2, m2.dares[2].code, false, alloc)
+	testing.expect(t, r_over.passed && has_reaction(r_over.reactions, "cubby_overflow"), "M2 huge fuel -> cubby_overflow")
+
+	// M3 infinite loop -> timed_out + steam_governor cleanly reaped!
+	m3, _ := find_mission("m3-conveyor")
+	r_inf := run_odin_mission(&rt, m3, m3.dares[0].code, false, alloc)
+	testing.expect(t, r_inf.timed_out && !r_inf.passed, "M3 infinite loop must time out cleanly")
+	testing.expect(t, has_reaction(r_inf.reactions, "steam_governor"), "M3 timeout -> steam_governor")
+
+	// M4 hp = 99 -> supercharged_cat; hp = 0 -> dizzy_snooze
+	m4, _ := find_mission("m4-wire")
+	r_super := run_odin_mission(&rt, m4, m4.dares[1].code, false, alloc)
+	testing.expect(t, r_super.passed && has_reaction(r_super.reactions, "supercharged_cat"), "M4 hp=99 -> supercharged_cat")
+
+	r_snooze := run_odin_mission(&rt, m4, m4.dares[2].code, false, alloc)
+	testing.expect(t, !r_snooze.passed && has_reaction(r_snooze.reactions, "dizzy_snooze"), "M4 hp=0 -> dizzy_snooze")
+
+	// M5 starter -> ghost_coins
+	m5, _ := find_mission("m5-slices")
+	r_ghost := run_odin_mission(&rt, m5, m5.starter_code, false, alloc)
+	testing.expect(t, !r_ghost.passed && has_reaction(r_ghost.reactions, "ghost_coins"), "M5 starter -> ghost_coins")
+
+	// M6 starter -> exact leaked bytes > 0 & leak_tubes
+	m6, _ := find_mission("m6-tubes")
+	r_leak6 := run_odin_mission(&rt, m6, m6.starter_code, false, alloc)
+	testing.expect(t, !r_leak6.passed && r_leak6.telemetry.leaks > 0 && r_leak6.telemetry.leaked_bytes > 0, "M6 starter must report exact leaks")
+	testing.expect(t, has_reaction(r_leak6.reactions, "leak_tubes"), "M6 starter -> leak_tubes")
+
+	// M8 extremes: -1500 lamp_bonk, +300 desk_squash, 0 zero_g, 3000 lead_brick
+	m8, _ := find_mission("m8-physics")
+	r_bonk := run_odin_mission(&rt, m8, m8.dares[0].code, false, alloc)
+	testing.expect(t, !r_bonk.passed && has_reaction(r_bonk.reactions, "lamp_bonk"), "M8 JUMP_VEL=-1500 -> lamp_bonk")
+
+	r_squash := run_odin_mission(&rt, m8, m8.dares[1].code, false, alloc)
+	testing.expect(t, !r_squash.passed && has_reaction(r_squash.reactions, "desk_squash"), "M8 JUMP_VEL=300 -> desk_squash")
+
+	r_zerog := run_odin_mission(&rt, m8, m8.dares[2].code, false, alloc)
+	testing.expect(t, !r_zerog.passed && has_reaction(r_zerog.reactions, "zero_g"), "M8 GRAVITY=0 -> zero_g")
+
+	r_lead := run_odin_mission(&rt, m8, m8.dares[3].code, false, alloc)
+	testing.expect(t, !r_lead.passed && has_reaction(r_lead.reactions, "lead_brick"), "M8 GRAVITY=3000 -> lead_brick")
+
+	// M11 starter -> dual Tracking_Allocator detects heap + temp leaked bytes!
+	m11, _ := find_mission("m11-arena")
+	r_leak11 := run_odin_mission(&rt, m11, m11.starter_code, false, alloc)
+	testing.expect(t, !r_leak11.passed && r_leak11.telemetry.leaked_bytes > 0 && r_leak11.telemetry.temp_leaked_bytes > 0, "M11 starter must report heap + temp leaks")
+	testing.expect(t, has_reaction(r_leak11.reactions, "leak_tubes"), "M11 starter -> leak_tubes")
+
+	// M12 starter -> aba_hijack
+	m12, _ := find_mission("m12-finale")
+	r_aba := run_odin_mission(&rt, m12, m12.starter_code, false, alloc)
+	testing.expect(t, !r_aba.passed && has_reaction(r_aba.reactions, "aba_hijack"), "M12 starter -> aba_hijack")
+
+	// >64 KiB stdout spam drains without pipe deadlock and marks truncated=true
+	m1, _ := find_mission("m1-wake")
+	spam_m1 := `package main
+import "core:fmt"
+main :: proc() {
+	for _ in 0 ..< 4000 {
+		fmt.println("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	}
+}
+`
+	r_spam := run_odin_mission(&rt, m1, spam_m1, false, alloc)
+	testing.expect(t, r_spam.ok && !r_spam.timed_out && r_spam.truncated, ">64 KiB stdout must drain cleanly with truncated=true")
+}
+
+@(test)
+test_raylib_dry_run_build :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	repo_root := find_test_repo_root(alloc)
+	rt := make_test_runner(repo_root)
+
+	// Reject NaN/Inf safely
+	nan_resp := build_or_launch_raylib(&rt, Launch_Raylib_Request{
+		mission_id = "m8-physics",
+		jump_vel   = math.nan_f32(),
+		gravity    = 980,
+	}, true, alloc)
+	testing.expect(t, !nan_resp.ok, "NaN jumpVel must be rejected")
+
+	// Valid clamped constants compile cleanly in temp dir without mutating starter-project/
+	ok_resp := build_or_launch_raylib(&rt, Launch_Raylib_Request{
+		mission_id = "m8-physics",
+		jump_vel   = -520,
+		gravity    = 820,
+	}, true, alloc)
+	testing.expectf(t, ok_resp.ok && ok_resp.dry_run, "dry_run Raylib build must pass (msg=%s)", ok_resp.message)
+	testing.expect_value(t, ok_resp.jump_vel, f32(-520))
+	testing.expect_value(t, ok_resp.gravity, f32(820))
+}
+
+@(test)
+test_live_http_server_roundtrip_and_zero_leaks :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	old_alloc := context.allocator
+	context.allocator = mem.tracking_allocator(&track)
+	defer {
+		context.allocator = old_alloc
+		testing.expect_value(t, len(track.allocation_map), 0)
+		testing.expect_value(t, len(track.bad_free_array), 0)
+		mem.tracking_allocator_destroy(&track)
+	}
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	scratch_alloc := virtual.arena_allocator(&arena)
+
+	repo_root := find_test_repo_root(scratch_alloc)
+	odin_bin := find_test_odin_bin(scratch_alloc)
+	state, ok_start := start_server(0, odin_bin, repo_root, context.allocator)
+	testing.expect(t, ok_start && state != nil && state.port > 0, "ephemeral loopback server must start")
+	defer stop_server(state)
+
+	p := state.port
+
+	// 1. GET /
+	r_root, ok1 := send_raw_http(p, fmt.tprintf("GET / HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
+	testing.expect(t, ok1 && strings.has_prefix(r_root, "HTTP/1.1 200 OK"), "GET / must return 200")
+	testing.expect(t, strings.contains(r_root, "Connection: close"), "must always send Connection: close")
+
+	// 2. GET /api/health
+	r_health, ok2 := send_raw_http(p, fmt.tprintf("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
+	testing.expect(t, ok2 && strings.has_prefix(r_health, "HTTP/1.1 200 OK") && strings.contains(r_health, `"ok":true`), "GET /api/health must return ok:true")
+
+	// 3. GET /api/missions
+	r_missions, ok3 := send_raw_http(p, fmt.tprintf("GET /api/missions HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
+	testing.expect(t, ok3 && strings.has_prefix(r_missions, "HTTP/1.1 200 OK") && strings.contains(r_missions, `"m12-finale"`), "GET /api/missions must return all 12 missions")
+
+	// 4. GET /api/server-source whitelist
+	r_src, ok4 := send_raw_http(p, fmt.tprintf("GET /api/server-source?file=runner.odin HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
+	testing.expect(t, ok4 && strings.has_prefix(r_src, "HTTP/1.1 200 OK") && strings.contains(r_src, "run_command_with_timeout"), "GET /api/server-source?file=runner.odin must return source")
+
+	r_bad_src, ok5 := send_raw_http(p, fmt.tprintf("GET /api/server-source?file=../Makefile HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
+	testing.expect(t, ok5 && strings.has_prefix(r_bad_src, "HTTP/1.1 404 Not Found"), "traversal on server-source must return 404")
+
+	// 5. POST /_ga-runner/odin & alias POST /api/run
+	body_bytes, _ := json.marshal(Run_Request{
+		mission_id = "m1-wake",
+		code       = "package main\nimport \"core:fmt\"\nmain :: proc() { fmt.println(\"Hello from HTTP!\") }\n",
+	}, {}, scratch_alloc)
+	body_str := string(body_bytes)
+
+	post_req := fmt.tprintf(
+		"POST /_ga-runner/odin HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: http://127.0.0.1:%d\r\nContent-Type: application/json\r\nSec-Fetch-Site: same-origin\r\nContent-Length: %d\r\n\r\n%s",
+		p, p, len(body_str), body_str,
+	)
+	r_run, ok6 := send_raw_http(p, post_req, scratch_alloc)
+	testing.expect(t, ok6 && strings.has_prefix(r_run, "HTTP/1.1 200 OK") && strings.contains(r_run, `"passed":true`), "POST /_ga-runner/odin must run real Odin and pass")
+
+	alias_req := fmt.tprintf(
+		"POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
+		p, len(body_str), body_str,
+	)
+	r_alias, ok7 := send_raw_http(p, alias_req, scratch_alloc)
+	testing.expect(t, ok7 && strings.has_prefix(r_alias, "HTTP/1.1 200 OK") && strings.contains(r_alias, `"passed":true`), "POST /api/run alias must work")
+
+	// 6. Security rejections over real HTTP
+	r_bad_host, _ := send_raw_http(p, "GET /api/health HTTP/1.1\r\nHost: evil.com:8686\r\n\r\n", scratch_alloc)
+	testing.expect(t, strings.has_prefix(r_bad_host, "HTTP/1.1 400 Bad Request"), "non-loopback Host -> 400")
+
+	r_xsite, _ := send_raw_http(p, fmt.tprintf(
+		"POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\nSec-Fetch-Site: cross-site\r\nContent-Length: 2\r\n\r\n{}",
+		p,
+	), scratch_alloc)
+	testing.expect(t, strings.has_prefix(r_xsite, "HTTP/1.1 403 Forbidden"), "Sec-Fetch-Site: cross-site -> 403")
+
+	r_bad_origin, _ := send_raw_http(p, fmt.tprintf(
+		"POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: https://evil.com\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+		p,
+	), scratch_alloc)
+	testing.expect(t, strings.has_prefix(r_bad_origin, "HTTP/1.1 403 Forbidden"), "cross-origin POST -> 403")
+
+	r_bad_ct, _ := send_raw_http(p, fmt.tprintf(
+		"POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\n{}",
+		p,
+	), scratch_alloc)
+	testing.expect(t, strings.has_prefix(r_bad_ct, "HTTP/1.1 415 Unsupported Media Type"), "non-JSON POST -> 415")
+
+	r_te, _ := send_raw_http(p, fmt.tprintf(
+		"POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nTransfer-Encoding: chunked\r\nContent-Type: application/json\r\n\r\n0\r\n\r\n",
+		p,
+	), scratch_alloc)
+	testing.expect(t, strings.has_prefix(r_te, "HTTP/1.1 400 Bad Request"), "Transfer-Encoding -> 400")
+
+	r_trav, _ := send_raw_http(p, fmt.tprintf("GET /../server/main.odin HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
+	testing.expect(t, strings.has_prefix(r_trav, "HTTP/1.1 404 Not Found"), "static traversal -> 404")
+}
