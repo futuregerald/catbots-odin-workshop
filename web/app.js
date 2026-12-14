@@ -325,11 +325,19 @@ function setTab(tabName, focusEditor = false) {
   $('tab-edit').classList.toggle('active', editing);
   $('tab-edit').setAttribute('aria-selected', editing ? 'true' : 'false');
   updateStepIndicator();
+  updateStepperUI();
   if (editing) {
     renderEditorLayer();
     if (focusEditor) $('code-editor').focus();
+    if (!state.lastRun && !state.running) {
+      const kbd = /Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘↵' : 'Ctrl↵';
+      setStatus('idle', `Ready to edit — press RUN (${kbd}) to test`);
+    }
   } else {
     renderDiscoverLines();
+    if (!state.lastRun && !state.running) {
+      setStatus('idle', 'Walkthrough — click "2 Edit & Run" to edit, or RUN');
+    }
   }
 }
 
@@ -381,6 +389,16 @@ function renderDiscoverLines() {
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
         selectDiscoverLine(lineNum);
+      } else if (
+        !ev.metaKey &&
+        !ev.ctrlKey &&
+        !ev.altKey &&
+        (ev.key === 'Backspace' || ev.key === 'Delete' || (ev.key.length === 1 && !['m', 'g', 's', 'd'].includes(ev.key.toLowerCase())))
+      ) {
+        ev.preventDefault();
+        setTab('edit', true);
+        jumpEditorToLine(lineNum);
+        audio.click();
       }
     });
     container.appendChild(row);
@@ -437,12 +455,42 @@ function updateResetVisibility() {
   $('btn-reset').classList.toggle('hidden-slot', !dirty);
 }
 
+function renderObjectiveBar() {
+  const m = activeMission();
+  const bar = $('objective-bar');
+  const lbl = $('objective-badge-lbl');
+  const txt = $('objective-text');
+  if (!m || !bar || !lbl || !txt) return;
+
+  const passed = !!state.completed[m.id];
+  bar.classList.toggle('passed', passed);
+  if (passed) {
+    lbl.textContent = 'PASSED';
+    const idx = state.missions.findIndex((x) => x.id === m.id);
+    const nextM = idx >= 0 && idx < state.missions.length - 1 ? state.missions[idx + 1] : null;
+    const clearMsg = nextM
+      ? `Mission clear! Experiment with extreme values below or click Next: M${nextM.number} →`
+      : 'All 12 missions clear! Click Launch Raylib above to play the native desktop cartridge.';
+    txt.innerHTML = formatInlineCode(clearMsg, true);
+    const hintEl = $('stage-hint');
+    if (hintEl) {
+      hintEl.textContent = nextM
+        ? `Mission clear! Try a dare below or click Next: M${nextM.number} →`
+        : 'All 12 missions clear! Click Launch Raylib above to play!';
+    }
+  } else {
+    lbl.textContent = 'GOAL';
+    txt.innerHTML = formatInlineCode(m.goalSummary || '', true);
+  }
+}
+
 function updateStepperUI() {
   const m = activeMission();
   const lines = (m && m.lines) || [];
   const total = lines.length;
   const idx = state.walkthroughIndex;
   const onGoal = idx < 0 || total === 0;
+  const onLastLine = !onGoal && total > 0 && idx >= total - 1;
 
   const prevBtn = $('btn-step-prev');
   const nextBtn = $('btn-step-next');
@@ -450,7 +498,17 @@ function updateStepperUI() {
   const posEl = $('step-pos');
 
   if (prevBtn) prevBtn.disabled = total === 0 || (!onGoal && idx <= 0);
-  if (nextBtn) nextBtn.disabled = total === 0 || (!onGoal && idx >= total - 1);
+  if (nextBtn) {
+    nextBtn.disabled = total === 0;
+    nextBtn.classList.toggle('edit-handoff', onLastLine);
+    if (onLastLine) {
+      nextBtn.textContent = 'Edit Code →';
+      nextBtn.setAttribute('aria-label', 'Switch to 2 Edit and Run to edit code');
+    } else {
+      nextBtn.textContent = 'Next →';
+      nextBtn.setAttribute('aria-label', 'Next guided line');
+    }
+  }
   if (goalBtn) {
     goalBtn.classList.toggle('active', onGoal);
     goalBtn.setAttribute('aria-pressed', onGoal ? 'true' : 'false');
@@ -784,12 +842,8 @@ function selectMission(missionId) {
   $('play-pad').classList.toggle('show', isPlayable);
   $('stage-wrap').classList.toggle('has-pad', isPlayable);
 
-  if (m.id === 'm1-wake') {
-    $('stage-hint').textContent = 'Click any toy on the bench or a code line — then pull RUN!';
-  } else if (m.id === 'm8-physics') {
-    $('stage-hint').textContent = 'Move with A/D or Arrows, Space to jump — edit JUMP_VEL & pull RUN!';
-  } else if (m.id === 'm10-camera') {
-    $('stage-hint').textContent = 'Click the blueprint mat to place or remove bricks — edit code & pull RUN!';
+  if (m.stageHint) {
+    $('stage-hint').textContent = m.stageHint;
   } else {
     $('stage-hint').textContent = `${m.subtitle.replace(/`/g, '')} — pull RUN!`;
   }
@@ -809,8 +863,8 @@ function selectMission(missionId) {
   closeTermOverlay();
   toggleOutputOverlay(false);
   renderOutputOverlay(null);
-  setStatus('idle', m.act === 2 ? 'Act II cartridge ready' : 'Ready on bench');
 
+  renderObjectiveBar();
   renderMissionTerms();
   renderExperimentPills();
   renderEditorLayer();
@@ -882,6 +936,7 @@ async function runCode(mode = 'run') {
     renderOutputOverlay(res);
     renderDiscoverLines();
     renderEditorLayer();
+    renderObjectiveBar();
     renderExperimentPills();
 
     if (res.phase === 'compile' && !res.ok) {
@@ -1310,6 +1365,9 @@ function initEvents() {
       showWalkthroughStep(0, true);
     } else if (state.walkthroughIndex < lines.length - 1) {
       showWalkthroughStep(state.walkthroughIndex + 1, true);
+    } else {
+      setTab('edit', true);
+      audio.click();
     }
   });
   $('btn-step-goal').addEventListener('click', () => {
@@ -1321,6 +1379,7 @@ function initEvents() {
   });
 
   // Clickable inline Odin terms & Brass Term Explainer overlay controls
+  bindInlineTermClicks($('objective-text'));
   bindInlineTermClicks($('kenji-text'));
   bindInlineTermClicks($('compare-note'));
   bindInlineTermClicks($('output-body'));

@@ -340,32 +340,64 @@ async function main() {
 
     const m2Guided = await page.evaluate(() => ({
       stepPos: document.getElementById('step-pos')?.textContent?.trim(),
+      objectiveBadge: document.getElementById('objective-badge-lbl')?.textContent?.trim(),
+      objectiveText: document.getElementById('objective-text')?.textContent?.trim() || '',
+      stageHint: document.getElementById('stage-hint')?.textContent?.trim() || '',
       kenjiText: document.getElementById('kenji-text')?.textContent || '',
       inlineTerms: document.querySelectorAll('#kenji-text .term-inline').length,
       termPills: Array.from(document.querySelectorAll('#terms-pills .term-pill')).map((b) => b.textContent.trim()),
+      slotHeight: document.getElementById('code-slot').getBoundingClientRect().height,
       hOverflow: document.documentElement.scrollWidth > window.innerWidth,
     }));
     console.log('   M2 guided walkthrough:', JSON.stringify(m2Guided));
-    assert(m2Guided.stepPos === 'Line 1/6', `Expected Line 1/6 on M2 load, got: ${m2Guided.stepPos}`);
-    assert(m2Guided.inlineTerms >= 2, `Expected clickable inline Odin terms in Kenji copy, got ${m2Guided.inlineTerms}`);
+    assert(m2Guided.stepPos === 'Line 1/9', `Expected Line 1/9 on M2 load, got: ${m2Guided.stepPos}`);
+    assert(m2Guided.objectiveBadge === 'GOAL', `Expected visible GOAL badge, got: ${m2Guided.objectiveBadge}`);
+    assert(m2Guided.objectiveText.includes('88/100') && m2Guided.objectiveText.includes('Edit & Run'), `Expected actionable M2 objective bar, got: ${m2Guided.objectiveText}`);
+    assert(m2Guided.stageHint.includes('88/100'), `Expected actionable M2 stage hint, got: ${m2Guided.stageHint}`);
+    assert(m2Guided.slotHeight >= 520, `M2 code-slot height ${m2Guided.slotHeight} < 520`);
     assert(m2Guided.termPills.includes('f32') && m2Guided.termPills.includes('proc'), `Missing f32/proc pills: ${m2Guided.termPills.join(', ')}`);
     assert(!m2Guided.hOverflow, 'Horizontal overflow on M2 at 1280x800');
 
-    // Stepper check: Next -> Line 2/6 (proc & ->), Goal, then back to Line 1/6
+    // Stepper check: Next -> Line 2/9 (BASE_BOOST :: f32(25.0)) -> Line 3/9 (proc), line 7 (named return var), Goal, then back to Line 2/9
+    await page.click('#btn-step-next');
+    await page.waitForTimeout(140);
+    const step2Pos = await page.textContent('#step-pos');
+    const step2Inline = await page.locator('#kenji-text .term-inline').count();
+    assert(step2Pos.trim() === 'Line 2/9' && step2Inline >= 2, `Expected Line 2/9 with inline terms, got ${step2Pos} (${step2Inline})`);
+
+    await page.click('#btn-step-next');
+    await page.waitForTimeout(140);
+    const step3Pos = await page.textContent('#step-pos');
+    const step3Text = await page.textContent('#kenji-text');
+    assert(step3Pos.trim() === 'Line 3/9' && step3Text.includes('proc'), `Expected Line 3/9 proc walkthrough, got ${step3Pos}: ${step3Text}`);
+
+    // Click line 7 directly (named return variable fuel = 8 + empty_cubby)
+    await page.click('#code-lines .cline:nth-child(7)');
+    await page.waitForTimeout(140);
+    const line7Text = await page.textContent('#kenji-text');
+    assert(line7Text.includes('named return'), `Expected line 7 named return explanation, got: ${line7Text}`);
+
+    // Click last annotated line (line 11 -> Line 9/9) -> verify Next button flips to "Edit Code →" and jumps to 2 Edit & Run!
+    await page.click('#code-lines .cline:nth-child(11)');
+    await page.waitForTimeout(140);
+    const handoffLabel = (await page.textContent('#btn-step-next')).trim();
+    assert(handoffLabel === 'Edit Code →', `Expected Edit Code → handoff button on last line, got: ${handoffLabel}`);
     await page.click('#btn-step-next');
     await page.waitForTimeout(160);
-    const step2Pos = await page.textContent('#step-pos');
-    const step2Text = await page.textContent('#kenji-text');
-    assert(step2Pos.trim() === 'Line 2/6' && step2Text.includes('proc'), `Expected Line 2/6 proc walkthrough, got ${step2Pos}: ${step2Text}`);
+    const switchedToEdit = await page.evaluate(() => document.getElementById('code-slot').classList.contains('editing'));
+    assert(switchedToEdit, 'Clicking Edit Code → did not switch to 2 Edit & Run');
 
+    // Switch back to Discover, test Goal toggle and return to Line 1/9 for clean Shot 10!
+    await page.click('#tab-discover');
+    await page.waitForTimeout(140);
     await page.click('#btn-step-goal');
     await page.waitForTimeout(140);
     assert((await page.textContent('#step-pos')).trim() === 'Goal', 'Expected Goal view');
     await page.click('#btn-step-next');
     await page.waitForTimeout(160);
-    assert((await page.textContent('#step-pos')).trim() === 'Line 1/6', 'Expected return to Line 1/6');
+    assert((await page.textContent('#step-pos')).trim() === 'Line 1/9', 'Expected return to Line 1/9');
 
-    // Shot 10: M2 Guided Learning (Line 1/6 + Key Terms strip + zero empty dark void)
+    // Shot 10: M2 Guided Learning (Always-Visible Objective Bar + Line 1/9 + Key Terms strip)
     await page.screenshot({ path: path.join(OUT_DIR, '10-m2-guided-learning.png') });
 
     // Click f32 Key Term pill -> Brass Term Explainer overlay card
