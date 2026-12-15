@@ -459,6 +459,169 @@ async function main() {
     // Shot 12: Searchable Field Manual (G) filtered to "proc"
     await page.screenshot({ path: path.join(OUT_DIR, '12-field-manual-proc.png') });
 
+    // Verify expanded Act III-V Field Manual terms ("flow_field" & "hmac_sha256")
+    await page.fill('#manual-search', 'hmac_sha256');
+    await page.waitForTimeout(160);
+    const hmacFound = await page.locator('#manual-body .manual-entry[data-manual-term="hmac_sha256"]').count();
+    assert(hmacFound === 1, 'Expected hmac_sha256 entry in expanded Field Manual');
+    await page.fill('#manual-search', 'flow_field');
+    await page.waitForTimeout(160);
+    const flowFound = await page.locator('#manual-body .manual-entry[data-manual-term="flow_field"]').count();
+    assert(flowFound === 1, 'Expected flow_field entry in expanded Field Manual');
+    await page.fill('#manual-search', '');
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(220);
+
+    // Verify all 12 whitelisted server .odin files appear in Server Odin Drawer (S)
+    await page.keyboard.press('s');
+    await page.waitForTimeout(240);
+    const serverTabCount = await page.locator('#server-source-tabs .source-tab').count();
+    console.log('   Server Odin drawer file tabs:', serverTabCount);
+    assert(serverTabCount === 12, `Expected 12 server source tabs, got ${serverTabCount}`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+
+    // Verify Aseprite sprite sheets loaded cleanly (naturalWidth > 0)
+    const assetsState = await page.evaluate(async () => {
+      if (!window.__ODIN_ASSETS__) return null;
+      return await window.__ODIN_ASSETS__.preloadAsepriteSheets();
+    });
+    console.log('   Aseprite sheets state:', JSON.stringify(assetsState));
+    assert(assetsState && assetsState.readyCount === 3, `Expected 3 loaded Aseprite sheets, got: ${JSON.stringify(assetsState)}`);
+    for (const key of ['clockwork_creep', 'brass_towers', 'fx_sparks']) {
+      assert(assetsState.sheets[key].naturalWidth > 0, `Aseprite sheet ${key} naturalWidth === 0`);
+    }
+
+    // Verify 5-Act Mission Map + GPU sliding .act-tab-indicator (27 missions total)
+    await page.keyboard.press('m');
+    await page.waitForTimeout(260);
+    const allMissionsCount = await page.locator('#mission-map-body .mission-item').count();
+    assert(allMissionsCount === 27, `Expected 27 missions in Mission Map, got ${allMissionsCount}`);
+
+    await page.locator('#mission-act-list .act-tab-btn[data-act="3"]').click();
+    await page.waitForTimeout(240);
+    const act3TabMetrics = await page.evaluate(() => {
+      const ind = document.getElementById('mission-act-indicator');
+      const items = document.querySelectorAll('#mission-map-body .mission-item').length;
+      return {
+        items,
+        transform: ind ? ind.style.transform : '',
+        width: ind ? parseFloat(ind.style.width) : 0,
+      };
+    });
+    console.log('   5-Act Mission Map (Act III):', JSON.stringify(act3TabMetrics));
+    assert(act3TabMetrics.items === 5 && act3TabMetrics.width > 30 && act3TabMetrics.transform.includes('translate3d('), `Act III tab filter/indicator failed: ${JSON.stringify(act3TabMetrics)}`);
+    await page.screenshot({ path: path.join(OUT_DIR, '13-mission-map-5acts.png') });
+
+    // Open Act III M13 (Flow-Field Pathfinding) -> verify GOAL strip, Launch Tower Defense CTA, & run dare
+    await page.locator('#mission-map-body .mission-item', { hasText: 'Flow-Field Pathfinding AI' }).click();
+    await page.waitForTimeout(300);
+    const m13Check = await page.evaluate(() => ({
+      phase: window.__GA__.phase(),
+      ctaLabel: document.getElementById('launch-cta-label')?.textContent?.trim(),
+      ctaLocked: document.getElementById('btn-launch-raylib')?.classList.contains('locked'),
+      objectiveBadge: document.getElementById('objective-badge-lbl')?.textContent?.trim(),
+      stepPos: document.getElementById('step-pos')?.textContent?.trim(),
+    }));
+    console.log('   M13 Act III checks:', JSON.stringify(m13Check));
+    assert(m13Check.phase === 'm13-pathfinding', 'Expected m13-pathfinding phase');
+    assert(m13Check.ctaLabel === 'Launch Tower Defense' && !m13Check.ctaLocked, `Expected unlocked Launch Tower Defense CTA, got: ${JSON.stringify(m13Check)}`);
+    assert(m13Check.objectiveBadge === 'GOAL' && m13Check.stepPos.startsWith('Line 1/'), `Missing GOAL/walkthrough on M13: ${JSON.stringify(m13Check)}`);
+    await page.click('#btn-run');
+    await waitForRunDone(page);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT_DIR, '14-m13-td-flow-grid.png') });
+
+    // Spot-check M14 (Aseprite Sheets & Targeting AI)
+    await page.keyboard.press('m');
+    await page.waitForTimeout(220);
+    await page.locator('#mission-map-body .mission-item', { hasText: 'Aseprite Sheets' }).click();
+    await page.waitForTimeout(300);
+    await page.click('#btn-run');
+    await waitForRunDone(page);
+    await page.waitForTimeout(260);
+    await page.screenshot({ path: path.join(OUT_DIR, '15-m14-aseprite-towers.png') });
+
+    // Spot-check M16 (Economy & Upgrades + Launch Tower Defense)
+    await page.keyboard.press('m');
+    await page.waitForTimeout(220);
+    await page.locator('#mission-map-body .mission-item', { hasText: 'Economy' }).click();
+    await page.waitForTimeout(300);
+    await page.click('#btn-run');
+    await waitForRunDone(page);
+    await page.waitForTimeout(260);
+    await page.screenshot({ path: path.join(OUT_DIR, '16-m16-td-economy.png') });
+
+    // Spot-check Act IV M20 (Worker Pool & Fan-Out/Fan-In) + Run Starters CTA
+    await page.keyboard.press('m');
+    await page.waitForTimeout(220);
+    await page.locator('#mission-act-list .act-tab-btn[data-act="4"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('#mission-map-body .mission-item', { hasText: 'Worker Pool' }).click();
+    await page.waitForTimeout(300);
+    const m20Cta = await page.textContent('#launch-cta-label');
+    assert(m20Cta.trim() === 'Run Starters', `Expected Run Starters CTA in Act IV, got: ${m20Cta}`);
+    await page.click('#btn-run');
+    await waitForRunDone(page);
+    await page.waitForTimeout(260);
+    await page.screenshot({ path: path.join(OUT_DIR, '17-m20-worker-pool.png') });
+
+    // Spot-check Act V M27 (Production Ops) -> run solution -> verify PASSED + Act Complete Celebration Toast!
+    const missionsResp = await fetch(`${BASE_URL}/api/missions`);
+    const missionsJson = await missionsResp.json();
+    const m27Spec = missionsJson.missions.find((m) => m.id === 'm27-prod-ops');
+    assert(m27Spec && m27Spec.solutionCode, 'Missing m27-prod-ops solutionCode');
+
+    await page.keyboard.press('m');
+    await page.waitForTimeout(220);
+    await page.locator('#mission-act-list .act-tab-btn[data-act="5"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('#mission-map-body .mission-item', { hasText: 'Prod Ops' }).click();
+    await page.waitForTimeout(300);
+    await page.click('#tab-edit');
+    await page.fill('#code-editor', m27Spec.solutionCode);
+    await page.click('#btn-run');
+    await waitForRunDone(page);
+    await page.waitForTimeout(300);
+    const m27Result = await page.evaluate(() => ({
+      badge: document.getElementById('objective-badge-lbl')?.textContent?.trim(),
+      toastOpen: document.getElementById('act-complete-toast')?.classList.contains('open'),
+      toastKicker: document.getElementById('act-toast-kicker')?.textContent?.trim(),
+    }));
+    console.log('   M27 Act V finale pass + celebration:', JSON.stringify(m27Result));
+    assert(m27Result.badge === 'PASSED' && m27Result.toastOpen, `Expected M27 PASSED + Act Complete toast, got: ${JSON.stringify(m27Result)}`);
+    await page.screenshot({ path: path.join(OUT_DIR, '18-m27-prod-ops-complete.png') });
+
+    // Open Blueprints Drawer from celebration toast -> verify Act I-V tabs & all 15 Blueprint cards
+    await page.click('#btn-act-toast-open');
+    await page.waitForTimeout(280);
+    const act5BpCount = await page.locator('#blueprints-body .bp-card').count();
+    assert(act5BpCount === 3, `Expected 3 Act V blueprint cards, got ${act5BpCount}`);
+
+    await page.locator('#blueprint-act-list .act-tab-btn[data-bp-act="all"]').click();
+    await page.waitForTimeout(260);
+    const bpMetrics = await page.evaluate(() => {
+      const dr = document.getElementById('drawer-blueprints');
+      const cards = dr.querySelectorAll('.bp-card').length;
+      const ind = document.getElementById('blueprint-act-indicator');
+      const smallBtns = [];
+      dr.querySelectorAll('button').forEach((b) => {
+        const r = b.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.height < 35.5) smallBtns.push(`${b.textContent.trim()}(${r.height.toFixed(1)}px)`);
+      });
+      return {
+        open: dr.classList.contains('open'),
+        cards,
+        indTransform: ind ? ind.style.transform : '',
+        smallBtns,
+      };
+    });
+    console.log('   Blueprint Drawer (All 15 projects):', JSON.stringify(bpMetrics));
+    assert(bpMetrics.open && bpMetrics.cards === 15, `Expected 15 blueprint cards, got: ${JSON.stringify(bpMetrics)}`);
+    assert(bpMetrics.smallBtns.length === 0, `Small buttons in Blueprint Drawer: ${bpMetrics.smallBtns.join(', ')}`);
+    await page.screenshot({ path: path.join(OUT_DIR, '19-blueprints-drawer.png') });
+
     await page.keyboard.press('Escape');
     await page.waitForTimeout(220);
 
@@ -469,13 +632,13 @@ async function main() {
       const total = unexpected.reduce((sum, s) => sum + s.value, 0);
       return { total, unexpected, allCount: shifts.length };
     });
-    console.log('   CLS report (post-reload + drawers):', JSON.stringify(clsData));
+    console.log('   CLS report (post-reload + drawers + Acts III-V):', JSON.stringify(clsData));
     assert(clsData.total === 0, `Post-reload CLS non-zero: ${JSON.stringify(clsData)}`);
     assert(consoleErrors.length === 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert(pageErrors.length === 0, `Page errors: ${pageErrors.join('; ')}`);
     assert(failedReqs.length === 0, `Failed HTTP requests: ${failedReqs.join('; ')}`);
 
-    console.log('ALL PLAYWRIGHT E2E + CLS=0 + VISUAL QA CHECKS PASSED!');
+    console.log('ALL PLAYWRIGHT E2E + CLS=0 + ACTS I-V + VISUAL QA CHECKS PASSED!');
   } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');

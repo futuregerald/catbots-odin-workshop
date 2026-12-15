@@ -10,6 +10,8 @@ export const GLOSSARY_CATEGORIES = [
   'Memory',
   'Data',
   'Raylib',
+  'Concurrency',
+  'REST API',
 ];
 
 export const GLOSSARY_TERMS = [
@@ -993,6 +995,356 @@ rl.DrawText(label, 24, 24, 20, rl.WHITE)`,
     docsUrl: 'https://pkg.odin-lang.org/core/fmt/#ctprintf',
     aliases: ['fmt.ctprintf'],
   },
+  // ==================== ACT III · TOWER DEFENSE & TESTING ====================
+  {
+    id: 'flow_field',
+    term: 'flow_field',
+    title: 'Reverse BFS Flow-Field Grid',
+    category: 'Raylib',
+    meaning:
+      'Instead of running a separate A* pathfinder for every single enemy, a flow field runs ONE reverse breadth-first search starting at the exit tile. Every walkable tile stores its exact step distance to the exit, so 100 creeps just step onto whichever neighbor has a smaller number.',
+    validInputs:
+      'Fixed 2D grid `[ROWS][COLS]Tile` plus a stack-allocated ring queue `queue: [ROWS * COLS]Coord` (zero heap allocations).',
+    example: `build_flow_field :: proc(grid: ^[ROWS][COLS]Tile, exit: Coord) -> [ROWS][COLS]int {
+\tdist: [ROWS][COLS]int
+\t// Initialize unreachable tiles to -1, set dist[exit.y][exit.x] = 0, then BFS 4 cardinal neighbors
+\treturn dist
+}`,
+    gotcha:
+      'Always test speculative tower placement with `grid[p.y][p.x] = .Wall; defer grid[p.y][p.x] = .Empty` and reject placement if `dist[spawn.y][spawn.x] < 0`!',
+    missions: ['M13'],
+    docsUrl: 'https://odin-lang.org/docs/overview/#fixed-arrays',
+    aliases: ['flow_field', 'build_flow_field', 'can_place_tower', 'BFS'],
+  },
+  {
+    id: 'aseprite_tags',
+    term: 'aseprite_tags',
+    title: 'Aseprite JSON Sprite Sheet Tags (`frameTags`)',
+    category: 'Raylib',
+    meaning:
+      'Aseprite exports a sprite sheet PNG alongside a `.json` file listing every frame rectangle (`x, y, w, h`), per-frame `duration` in milliseconds, and named animations under `meta.frameTags` (`idle`, `walk`, `fire`) with `forward` or `pingpong` playback directions.',
+    validInputs:
+      'Embed assets directly into your binary with `#load("assets/clockwork_creep.json")` and parse into typed structs using `core:encoding/json`.',
+    example: `Aseprite_Frame_Tag :: struct {
+\tname:      string \`json:"name"\`,
+\tfrom, to:  int    \`json:"from"\`,
+\tdirection: string \`json:"direction"\`,
+}`,
+    gotcha:
+      'A `pingpong` tag of frames `2..5` plays `2, 3, 4, 5, 4, 3` (avoiding repeating the turnaround endpoints twice!).',
+    missions: ['M14'],
+    docsUrl: 'https://pkg.odin-lang.org/core/encoding/json/',
+    aliases: ['aseprite_tags', 'frameTags', 'Aseprite_Sheet', 'advance_aseprite_tag'],
+  },
+  {
+    id: 'texture_filter_point',
+    term: 'texture_filter_point',
+    title: 'Crisp Pixel-Art Filtering (`SetTextureFilter(.POINT)`)',
+    category: 'Raylib',
+    meaning:
+      'Tells the GPU to use nearest-neighbor sampling (`.POINT`) instead of blurry bilinear interpolation when scaling pixel-art textures. Every 32x32 pixel stays razor-sharp at 2x, 3x, or 4x zoom.',
+    validInputs:
+      'Call `rl.SetTextureFilter(tex, .POINT)` once right after `rl.LoadTextureFromImage(img)`.',
+    example: `img := rl.LoadImageFromMemory(".png", raw_data(png), c.int(len(png)))
+defer rl.UnloadImage(img)
+tex := rl.LoadTextureFromImage(img)
+rl.SetTextureFilter(tex, .POINT)`,
+    gotcha:
+      'Also leave a 1px transparent gutter around sprite tiles in your atlas so floating-point camera coordinates never bleed pixels from neighboring frames.',
+    missions: ['M14', 'M16'],
+    docsUrl: 'https://pkg.odin-lang.org/vendor/raylib/#SetTextureFilter',
+    aliases: ['texture_filter_point', 'SetTextureFilter', '.POINT', 'rl.SetTextureFilter(tex, .POINT)'],
+  },
+  {
+    id: 'fault_injection',
+    term: 'fault_injection',
+    title: 'Allocator OOM Fault Injection (`Failing_Allocator`)',
+    category: 'Memory',
+    meaning:
+      'Because Odin passes `context.allocator` everywhere implicitly, you can swap in a tiny custom `Failing_Allocator` inside a `@(test)` that returns `.Out_Of_Memory` after N allocations. This deterministically proves your error cleanup paths never crash or leak!',
+    validInputs:
+      'Swap `prev := context.allocator; context.allocator = mem.Allocator{failing_alloc_proc, &fa}; defer context.allocator = prev`.',
+    example: `fa := Failing_Allocator{fail_after = 1, backing = context.allocator}
+prev := context.allocator
+context.allocator = mem.Allocator{failing_alloc_proc, &fa}
+defer context.allocator = prev`,
+    gotcha:
+      'Pair every `make(...)` with `or_return` AND `defer delete(...)` so an OOM on the second allocation automatically frees the first.',
+    missions: ['M17'],
+    docsUrl: 'https://pkg.odin-lang.org/core/mem/',
+    aliases: ['fault_injection', 'Failing_Allocator', '.Out_Of_Memory'],
+  },
+  {
+    id: 'sanitize_address',
+    term: 'sanitize_address',
+    title: 'AddressSanitizer (`-sanitize:address`)',
+    category: 'Memory',
+    meaning:
+      'Compiler flag that instruments memory reads, writes, stack frames, and heap allocations to immediately catch use-after-free, buffer overflows, and out-of-bounds memory corruption during tests.',
+    validInputs:
+      'Run `odin test <pkg> -debug -sanitize:address` alongside Odin’s built-in `Tracking_Allocator` leak checker.',
+    example: `// Terminal command:
+// odin test tower-defense-starter -debug -sanitize:address
+// odin test rest-api-starter -debug -sanitize:address`,
+    gotcha:
+      'ASan catches memory safety bugs at runtime, while `Tracking_Allocator` catches unfreed allocations — run both before shipping!',
+    missions: ['M17', 'M22', 'M27'],
+    docsUrl: 'https://odin-lang.org/docs/overview/',
+    aliases: ['sanitize_address', '-sanitize:address', 'ASan'],
+  },
+  // ==================== ACT IV · CONCURRENCY ====================
+  {
+    id: 'sync_guard',
+    term: 'sync_guard',
+    title: 'Scoped Mutex Guard (`sync.guard`)',
+    category: 'Concurrency',
+    meaning:
+      'Locks a `sync.Mutex` and uses Odin’s `@(deferred_in=mutex_unlock)` attribute to automatically unlock it the instant the surrounding `{}` scope exits — even on early `return` or `break`!',
+    validInputs:
+      'Use `if sync.guard(&s.mu) { ... }` or `{ sync.guard(&s.mu); ... }` around every shared read/write.',
+    example: `if sync.guard(&s.mu) {
+\ts.count += 1
+} // Automatically unlocked here!`,
+    gotcha:
+      'Do NOT lock the same `sync.Mutex` twice on the same thread (mutexes are not recursive) — that deadlocks immediately.',
+    missions: ['M18', 'M22', 'M26'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/#guard',
+    aliases: ['sync_guard', 'sync.guard', 'sync.Mutex', 'sync.guard(&s.mu)', 'sync.guard(&b.mu)'],
+  },
+  {
+    id: 'sync_chan',
+    term: 'sync_chan',
+    title: 'Typed Channels (`core:sync/chan`)',
+    category: 'Concurrency',
+    meaning:
+      'Thread-safe typed conduit for passing values between producer and consumer threads without manual mutexes. Split a channel into directional `chan.as_send(ch)` and `chan.as_recv(ch)` handles for compile-time safety.',
+    validInputs:
+      'Buffered: `chan.create(chan.Chan(Job), 16, alloc)`. Unbuffered: `chan.create(chan.Chan(Job), alloc)`. Drain with `for item in chan.recv(rx)`.',
+    example: `ch, _ := chan.create(chan.Chan(int), 8, context.allocator)
+defer chan.destroy(ch) // Pass ch BY VALUE!
+tx := chan.as_send(ch)
+chan.send(tx, 42)
+chan.close(ch)         // Pass ch BY VALUE!`,
+    gotcha:
+      'Always pass `ch` by value to `chan.close(ch)` and `chan.destroy(ch)` — NEVER `&ch`! `Chan` already embeds `using impl: ^Raw_Chan`.',
+    missions: ['M19', 'M20', 'M22'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/chan/',
+    aliases: ['sync_chan', 'core:sync/chan', 'chan.create', 'chan.close', 'chan.destroy', 'chan.as_send', 'chan.as_recv', 'chan.try_send'],
+  },
+  {
+    id: 'thread_pool',
+    term: 'thread_pool',
+    title: 'Worker Thread Pool (`core:thread` Pool)',
+    category: 'Concurrency',
+    meaning:
+      'Spawns a fixed team of reusable OS worker threads once, then fans out hundreds of tasks across them via `thread.pool_add_task` without paying thread-creation overhead per job.',
+    validInputs:
+      'Lifecycle: `pool_init(&pool, alloc, n)` -> `defer pool_destroy(&pool)` -> `pool_start(&pool)` -> `pool_add_task(...)` -> `pool_finish(&pool)`.',
+    example: `if worker_count <= 0 { return 0, false }
+pool: thread.Pool
+thread.pool_init(&pool, context.allocator, worker_count)
+defer thread.pool_destroy(&pool)
+thread.pool_start(&pool)
+thread.pool_finish(&pool)`,
+    gotcha:
+      '`thread.pool_init` internally clamps `max(thread_count, 1)`, so explicitly validate `worker_count <= 0` first! Also give each worker its own `virtual.Arena` with `defer virtual.arena_destroy` for lock-free scratch memory.',
+    missions: ['M20'],
+    docsUrl: 'https://pkg.odin-lang.org/core/thread/#Pool',
+    aliases: ['thread_pool', 'thread.Pool', 'thread.pool_init', 'thread.pool_add_task', 'thread.pool_finish'],
+  },
+  {
+    id: 'wait_group',
+    term: 'wait_group',
+    title: 'Wait Group & Timeout (`sync.Wait_Group`)',
+    category: 'Concurrency',
+    meaning:
+      'Tracks how many concurrent jobs are still running. Add work before launching (`wait_group_add(&wg, n)`), signal completion inside each worker (`defer sync.wait_group_done(&wg)`), and wait cleanly for zero remaining.',
+    validInputs:
+      '`sync.wait_group_wait(&wg)` blocks until zero; `sync.wait_group_wait_with_timeout(&wg, 150 * time.Millisecond)` returns `false` if workers stall or deadlock.',
+    example: `wg: sync.Wait_Group
+sync.wait_group_add(&wg, 2)
+// Inside each thread: defer sync.wait_group_done(&wg)
+finished := sync.wait_group_wait_with_timeout(&wg, 150 * time.Millisecond)`,
+    gotcha:
+      'Always call `wait_group_add` BEFORE starting the worker thread so the waiter never races past 0 early.',
+    missions: ['M20', 'M22'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/#Wait_Group',
+    aliases: ['wait_group', 'sync.Wait_Group', 'wait_group_wait_with_timeout'],
+  },
+  {
+    id: 'atomic_cas',
+    term: 'atomic_cas',
+    title: 'Lock-Free Compare-And-Swap (`atomic_compare_exchange_strong`)',
+    category: 'Concurrency',
+    meaning:
+      'Atomically checks whether a memory address still holds `expected`, and ONLY if so swaps in `desired` as one indivisible CPU instruction. Wrapping CAS in a retry loop builds lock-free operations like `atomic_max` without a mutex.',
+    validInputs:
+      '`old, swapped := sync.atomic_compare_exchange_strong(target, cur, candidate)` plus `sync.atomic_load`, `sync.atomic_store`, and `sync.atomic_add`.',
+    example: `for {
+\tcur := sync.atomic_load(target)
+\tif candidate <= cur { return false }
+\t_, swapped := sync.atomic_compare_exchange_strong(target, cur, candidate)
+\tif swapped { return true }
+}`,
+    gotcha:
+      '`sync.atomic_add(&x, 1)` returns the PREVIOUS value before incrementing (fetch-add), not the new value!',
+    missions: ['M21', 'M27'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/#atomic_compare_exchange_strong',
+    aliases: ['atomic_cas', 'atomic_compare_exchange_strong', 'sync.atomic_load', 'sync.atomic_store', 'sync.atomic_add'],
+  },
+  {
+    id: 'lock_ordering',
+    term: 'lock_ordering',
+    title: 'Canonical Lock Ordering (AB/BA Deadlock Prevention)',
+    category: 'Concurrency',
+    meaning:
+      'If Thread 1 locks Vault A then B while Thread 2 locks Vault B then A, both threads freeze forever waiting on each other. Sorting locks by a canonical ID (`first, second := a, b; if a.id > b.id { first, second = b, a }`) mathematically makes circular deadlocks impossible.',
+    validInputs:
+      'Always check `if from == to { return }` first, then lock the lower `id` mutex before the higher `id` mutex.',
+    example: `if from == to { return }
+first, second := from, to
+if first.id > second.id { first, second = second, first }
+sync.mutex_lock(&first.mu);  defer sync.mutex_unlock(&first.mu)
+sync.mutex_lock(&second.mu); defer sync.mutex_unlock(&second.mu)`,
+    gotcha:
+      'Forgetting `if from == to` lets a self-transfer try to lock the exact same mutex twice and deadlock on a single thread!',
+    missions: ['M22'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/',
+    aliases: ['lock_ordering', 'AB/BA', 'deadlock'],
+  },
+  {
+    id: 'backpressure',
+    term: 'backpressure',
+    title: 'Bounded-Queue Backpressure (`chan.try_send` -> 503)',
+    category: 'Concurrency',
+    meaning:
+      'Production servers cap their in-flight work queue instead of accepting unbounded memory growth. When the bounded channel is full, `chan.try_send` returns `false` immediately so the server can shed excess traffic with `503 Service Unavailable`.',
+    validInputs:
+      'Use non-blocking `ok := chan.try_send(tx, job)` at ingress handlers; return HTTP `503` when `!ok`.',
+    example: `if !chan.try_send(tx, job) {
+\trejected_503 += 1
+\treturn 503
+}`,
+    gotcha:
+      'Calling blocking `chan.send` on a full queue stalls the accept thread and cascades latency across healthy clients.',
+    missions: ['M22'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/chan/#try_send',
+    aliases: ['backpressure', '503', 'try_send'],
+  },
+  // ==================== ACT V · PRODUCTION REST API ====================
+  {
+    id: 'http_smuggling',
+    term: 'http_smuggling',
+    title: 'HTTP/1.1 Request Smuggling Defense',
+    category: 'REST API',
+    meaning:
+      'Attackers send ambiguous framing headers — such as both `Transfer-Encoding` and `Content-Length`, or two conflicting `Content-Length` headers — so a reverse proxy and backend disagree on where one request ends and the next begins. Strict servers reject both with `400 Bad Request`.',
+    validInputs:
+      'Enforce header cap (`16 KiB` -> `431`), body cap (`64 KiB` -> `413`), zero `Transfer-Encoding` (`400`), and at most one valid numeric `Content-Length` (`400`).',
+    example: `if strings.equal_fold(name, "transfer-encoding") { return 400, 0 }
+if strings.equal_fold(name, "content-length") {
+\tif seen_cl { return 400, 0 }
+\tseen_cl = true
+}`,
+    gotcha:
+      'Always compare HTTP header names case-insensitively (`strings.equal_fold`), because `Transfer-Encoding` and `transfer-encoding` are identical in RFC 9112.',
+    missions: ['M23'],
+    docsUrl: 'https://pkg.odin-lang.org/core/net/',
+    aliases: ['http_smuggling', 'Transfer-Encoding', 'Content-Length', '431', '413'],
+  },
+  {
+    id: 'hmac_sha256',
+    term: 'hmac_sha256',
+    title: 'HMAC-SHA256 Signing (`core:crypto/hmac`)',
+    category: 'REST API',
+    meaning:
+      'Creates a 32-byte cryptographic authentication tag proving a request body was signed by someone holding your shared secret key and was not tampered with in transit.',
+    validInputs:
+      'Exact Odin argument order: `hmac.sum(.SHA256, dst[:], msg_bytes, key_bytes)` — `msg` comes BEFORE `key`!',
+    example: `mac: [32]byte
+hmac.sum(.SHA256, mac[:], body_bytes, secret_bytes)
+sig_hex := string(hex.encode(mac[:], context.temp_allocator))`,
+    gotcha:
+      'Swapping `msg` and `key` compiles cleanly (both are `[]byte`) yet silently rejects every valid client signature! Always write `(algorithm, dst, msg, key)`.',
+    missions: ['M26'],
+    docsUrl: 'https://pkg.odin-lang.org/core/crypto/hmac/',
+    aliases: ['hmac_sha256', 'hmac.sum', 'core:crypto/hmac'],
+  },
+  {
+    id: 'constant_time',
+    term: 'constant_time',
+    title: 'Constant-Time MAC Comparison (`crypto.compare_constant_time`)',
+    category: 'REST API',
+    meaning:
+      'Ordinary `==` stops at the first mismatching byte, leaking timing side-channels that let attackers guess an HMAC byte-by-byte. `crypto.compare_constant_time(a, b)` checks every byte in uniform time.',
+    validInputs:
+      'Returns `int`: `1` if equal, `0` if different — always compare `== 1`!',
+    example: `raw_sig, ok := hex.decode(transmute([]byte)sig_hex, context.temp_allocator)
+valid := ok && len(raw_sig) == len(mac) && crypto.compare_constant_time(mac[:], raw_sig) == 1`,
+    gotcha:
+      '`crypto.compare_constant_time` returns an `int` (`1` or `0`), NOT a `bool` — write `== 1` explicitly.',
+    missions: ['M26'],
+    docsUrl: 'https://pkg.odin-lang.org/core/crypto/#compare_constant_time',
+    aliases: ['constant_time', 'compare_constant_time', 'crypto.compare_constant_time'],
+  },
+  {
+    id: 'token_bucket',
+    term: 'token_bucket',
+    title: 'Mutex Token-Bucket Rate Limiter (`429 Retry-After`)',
+    category: 'REST API',
+    meaning:
+      'Gives each client a bucket holding up to `capacity` tokens that refills steadily over time. Each request spends 1 token; when empty, the server immediately responds `429 Too Many Requests` with a `Retry-After` header.',
+    validInputs:
+      'Protect refills and deductions with `sync.guard(&bucket.mu)` so concurrent requests cannot race past the burst limit.',
+    example: `if sync.guard(&b.mu) {
+\trefill_tokens(b, now_ns)
+\tif b.tokens < 1.0 { return false, 1 }
+\tb.tokens -= 1.0
+\treturn true, 0
+}`,
+    gotcha:
+      'Always clamp `b.tokens = min(b.capacity, b.tokens + elapsed * refill_rate)` so idle clients cannot stockpile infinite burst credit.',
+    missions: ['M26'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/',
+    aliases: ['token_bucket', 'Token_Bucket', '429', 'Retry-After'],
+  },
+  {
+    id: 'graceful_drain',
+    term: 'graceful_drain',
+    title: 'Graceful SIGTERM Drain (`/healthz` vs `/readyz`)',
+    category: 'REST API',
+    meaning:
+      'When deploying or stopping a production API, flip an atomic `draining` flag on `SIGTERM`: `/readyz` immediately starts returning `503` so load balancers stop sending new traffic while in-flight requests finish cleanly with zero dropped connections or leaked memory.',
+    validInputs:
+      '`/healthz` checks process liveness (`200`), while `/readyz` returns `503` whenever `sync.atomic_load(&ops.draining)` is true.',
+    example: `if path == "/readyz" {
+\tif sync.atomic_load(&ops.draining) { return 503, "draining" }
+\treturn 200, "ready"
+}`,
+    gotcha:
+      'Leaving `/readyz` at `200` during shutdown causes load balancers to route live traffic into a closing socket (`502 Bad Gateway`).',
+    missions: ['M21', 'M27'],
+    docsUrl: 'https://pkg.odin-lang.org/core/sync/',
+    aliases: ['graceful_drain', '/readyz', '/healthz', 'SIGTERM', 'draining'],
+  },
+  {
+    id: 'ephemeral_port',
+    term: 'ephemeral_port',
+    title: 'Ephemeral `:0` Loopback Integration Testing',
+    category: 'REST API',
+    meaning:
+      'Binding `net.listen_tcp({net.IP4_Loopback, 0})` asks the OS for any guaranteed-free local port, then `net.bound_endpoint(sock)` reads back the exact assigned port. Parallel CI tests never collide on hardcoded ports like `:8080`!',
+    validInputs:
+      'Start a real listener on `127.0.0.1:0`, dial it from `@(test)`, assert real HTTP responses, close cleanly, and verify `0` leaks.',
+    example: `sock, err := net.listen_tcp({net.IP4_Loopback, 0})
+ep, _ := net.bound_endpoint(sock)
+// Dial 127.0.0.1:ep.port for real end-to-end HTTP testing!`,
+    gotcha:
+      'Always bind `net.IP4_Loopback` (`127.0.0.1`) rather than `0.0.0.0` in tests so macOS firewall prompts never interrupt local test runs.',
+    missions: ['M27'],
+    docsUrl: 'https://pkg.odin-lang.org/core/net/',
+    aliases: ['ephemeral_port', 'bound_endpoint', 'listen_tcp', ':0'],
+  },
 ];
 
 // Curated 5-7 key clickable brass term pills per mission in Kenji's Workshop Card
@@ -1009,6 +1361,24 @@ export const MISSION_TERMS = {
   'm10-camera': ['camera2d', 'reverse-for', 'dynamic-array', 'pointer', 'struct'],
   'm11-arena': ['virtual-arena', 'context', 'temp-allocator', 'tracking-allocator', 'defer', 'slice'],
   'm12-finale': ['union-no-nil', 'distinct', 'bit-set', 'soa', 'gen-handle', 'small-array', 'when-debug'],
+  // Act III
+  'm13-pathfinding': ['flow_field', 'defer', 'pointer', 'for', 'enum'],
+  'm14-aseprite-towers': ['aseprite_tags', 'texture_filter_point', 'enum-array', 'switch', 'raylib-procs'],
+  'm15-projectiles-handles': ['gen-handle', 'soa', 'pointer', 'for-ptr', 'f32'],
+  'm16-economy-upgrades': ['camera2d', 'union-no-nil', 'pointer', 'switch', 'f32'],
+  'm17-game-testing': ['fault_injection', 'sanitize_address', 'tracking-allocator', 'context', 'or-return', 'defer'],
+  // Act IV
+  'm18-threads-mutex': ['sync_guard', 'pointer', 'defer', 'struct', 'proc'],
+  'm19-channels': ['sync_chan', 'defer', 'for', 'struct', 'tracking-allocator'],
+  'm20-worker-pool': ['thread_pool', 'wait_group', 'virtual-arena', 'sync_chan', 'defer'],
+  'm21-atomics-shutdown': ['atomic_cas', 'graceful_drain', 'pointer', 'for', 'defer'],
+  'm22-deadlock-backpressure': ['lock_ordering', 'backpressure', 'wait_group', 'sync_chan', 'sanitize_address'],
+  // Act V
+  'm23-http-framing': ['http_smuggling', 'slice', 'string', 'for', 'int'],
+  'm24-router-arena': ['virtual-arena', 'defer', 'string', 'struct', 'tracking-allocator'],
+  'm25-json-contracts': ['or-return', 'union-no-nil', 'struct', 'string', 'int'],
+  'm26-auth-ratelimit': ['hmac_sha256', 'constant_time', 'token_bucket', 'sync_guard', 'temp-allocator'],
+  'm27-prod-ops': ['graceful_drain', 'ephemeral_port', 'atomic_cas', 'sanitize_address', 'tracking-allocator'],
 };
 
 const TERM_BY_ID = new Map(GLOSSARY_TERMS.map((t) => [t.id, t]));
@@ -1040,6 +1410,22 @@ export function resolveInlineTermId(rawCode) {
   }
 
   // 2. Targeted pattern matches for real code fragments in explanations
+  if (txt.includes('flow_field') || txt.includes('build_flow_field')) return 'flow_field';
+  if (txt.includes('frameTags') || txt.includes('Aseprite_Sheet') || txt.includes('aseprite')) return 'aseprite_tags';
+  if (txt.includes('SetTextureFilter') || txt === '.POINT') return 'texture_filter_point';
+  if (txt.includes('Failing_Allocator') || txt.includes('Out_Of_Memory')) return 'fault_injection';
+  if (txt.includes('sanitize:address')) return 'sanitize_address';
+  if (txt.includes('sync.guard') || txt.includes('sync.Mutex')) return 'sync_guard';
+  if (txt.includes('chan.') || txt.includes('sync/chan')) return 'sync_chan';
+  if (txt.includes('thread.Pool') || txt.includes('pool_init') || txt.includes('pool_add_task')) return 'thread_pool';
+  if (txt.includes('wait_group') || txt.includes('Wait_Group')) return 'wait_group';
+  if (txt.includes('atomic_compare_exchange') || txt.includes('atomic_load') || txt.includes('atomic_add') || txt.includes('atomic_store')) return 'atomic_cas';
+  if (txt.includes('Transfer-Encoding') || txt.includes('transfer-encoding') || txt.includes('Content-Length') || txt.includes('content-length')) return 'http_smuggling';
+  if (txt.includes('hmac.sum') || txt.includes('crypto/hmac')) return 'hmac_sha256';
+  if (txt.includes('compare_constant_time')) return 'constant_time';
+  if (txt.includes('Token_Bucket') || txt.includes('Retry-After')) return 'token_bucket';
+  if (txt.includes('/readyz') || txt.includes('/healthz') || txt.includes('draining') || txt.includes('SIGTERM')) return 'graceful_drain';
+  if (txt.includes('bound_endpoint') || txt.includes('listen_tcp')) return 'ephemeral_port';
   if (/^f32\s*\(/.test(txt)) return 'cast-f32';
   if (/^u8\s*\(/.test(txt) || /^f64\s*\(/.test(txt)) return 'cast-f32';
   if (/^package\b/.test(txt)) return 'package';

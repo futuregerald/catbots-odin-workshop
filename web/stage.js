@@ -1,4 +1,7 @@
-// Catbot's Odin Workshop — 60 FPS Brass Diorama Canvas Engine (All 12 Missions)
+// Catbot's Odin Workshop — 60 FPS Brass Diorama Canvas Engine (All 27 Missions · Acts I-V)
+import { applyAct3Result, createAct3State, drawAct3Scene, handleAct3Highlight } from '/stage_act3.js';
+import { applyAct45Result, createAct45State, drawAct45Scene } from '/stage_act4_5.js';
+
 const PI = Math.PI;
 const TAU = PI * 2;
 const { sin, cos, min, max, abs, round, hypot, random, sqrt, pow } = Math;
@@ -126,6 +129,8 @@ export class BrassDioramaStage {
     };
     this.m11 = { builtTiles: 24, leaks: 1, leakedBytes: 192, tempLeakedBytes: 128, badFrees: 0, clean: false, flushT: 0, speech: '', speechT: 0 };
     this.m12 = { screen: 'PLAYING', staleRejected: false, liveResolved: true, sparkCount: 0, mode: 'idle', beamT: 0, fireworks: [], speech: '', speechT: 0 };
+    this.act3 = createAct3State();
+    this.act45 = createAct45State();
 
     this._bindEvents();
     this.resize();
@@ -220,7 +225,8 @@ export class BrassDioramaStage {
     if (toyId === 'desk_speaker') this.m1.spkRing = 1;
     if (toyId === 'trapdoor') this.m6.trapdoorT = 1.4;
     if (toyId === 'zoetrope_drum') this.m9.facingLeft = !this.m9.facingLeft;
-    if (toyId === 'switchboard') this._cycleM12Screen();
+    if (toyId === 'switchboard' && this.missionId === 'm12-finale') this._cycleM12Screen();
+    handleAct3Highlight(this, toyId);
   }
 
   setMoveKey(dir, down) {
@@ -639,6 +645,13 @@ export class BrassDioramaStage {
           }
         }
         s.speechT = 6;
+        break;
+      }
+
+      default: {
+        if (!applyAct3Result(this, missionId, res, t, hasAnim)) {
+          applyAct45Result(this, missionId, res, t, hasAnim);
+        }
         break;
       }
     }
@@ -2314,7 +2327,12 @@ export class BrassDioramaStage {
       case 'm10-camera': this._drawM10(nowS, dt); break;
       case 'm11-arena': this._drawM11(nowS, dt); break;
       case 'm12-finale': this._drawM12(nowS, dt); break;
-      default: this._drawM1(nowS, dt); break;
+      default: {
+        if (!drawAct3Scene(this, this.missionId, nowS, dt) && !drawAct45Scene(this, this.missionId, nowS, dt)) {
+          this._drawM1(nowS, dt);
+        }
+        break;
+      }
     }
 
     // Shared brass particles & lamp sparks

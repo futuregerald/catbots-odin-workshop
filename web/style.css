@@ -204,7 +204,7 @@ a:focus-visible {
 }
 
 .top-btn.brass-cta {
-  width: 138px;
+  width: 174px;
   background: var(--brass);
   color: var(--ink-btn-on);
   border-color: var(--brass-hi);
@@ -2117,10 +2117,283 @@ a:focus-visible {
   font-size: 13px;
 }
 
+/* ==================== 5-ACT SLIDING TAB BAR & BLUEPRINT CARDS ==================== */
+
+.drawer-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.act-tab-bar {
+  position: relative;
+  flex-shrink: 0;
+  background: #1C1514;
+  border-bottom: 1px solid #4A382C;
+  padding: 6px 18px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.act-tab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.act-tab-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--tungsten);
+  pointer-events: none;
+  will-change: transform, width;
+  transition: transform 0.2s cubic-bezier(0.2, 1, 0.3, 1), width 0.2s cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+.act-tab-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 5px;
+}
+
+.act-tab-btn {
+  height: 36px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.14s, background 0.14s;
+}
+
+.act-tab-btn:hover {
+  color: #F8DFAD;
+  background: rgba(255, 224, 165, 0.08);
+}
+
+.act-tab-btn.active {
+  color: var(--tungsten);
+}
+
+.act-heading-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bp-congrats {
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border-brass);
+  background: #2C211B;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bp-congrats.unlocked {
+  background: #1B2922;
+  border-color: var(--emerald);
+}
+
+.bp-congrats-title {
+  font-family: var(--font-serif);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--tungsten);
+}
+
+.bp-congrats.unlocked .bp-congrats-title {
+  color: #7CE0A6;
+}
+
+.bp-congrats-copy {
+  font-size: 12.6px;
+  line-height: 1.48;
+  color: var(--ink-warm);
+  text-wrap: pretty;
+}
+
+.bp-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bp-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid #5D4532;
+  background: #2A201D;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bp-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bp-card-title {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-warm);
+  line-height: 1.3;
+}
+
+.bp-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.bp-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #6E5238;
+  background: #382920;
+  color: var(--ink-gold);
+  white-space: nowrap;
+}
+
+.bp-badge.diff-warmup {
+  border-color: #467E61;
+  background: #1B2D24;
+  color: #8BE0AE;
+}
+
+.bp-badge.diff-builder {
+  border-color: #8E6A3A;
+  background: #35271A;
+  color: var(--tungsten);
+}
+
+.bp-badge.diff-boss {
+  border-color: #9C4A3E;
+  background: #371F1D;
+  color: #F5B2A8;
+}
+
+.bp-pitch {
+  font-size: 12.8px;
+  line-height: 1.48;
+  color: var(--ink-warm);
+  text-wrap: pretty;
+}
+
+.bp-pitch code,
+.bp-steps code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #3F3026;
+  color: #F8D189;
+}
+
+.bp-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.3px;
+  line-height: 1.45;
+  color: #E3D3BE;
+}
+
+.bp-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #1A1413;
+  border: 1px solid #4F3B2B;
+}
+
+.bp-cmd {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #F6DCAA;
+  overflow-x: auto;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.act-complete-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  width: min(440px, calc(100vw - 36px));
+  padding: 13px 15px;
+  border-radius: 11px;
+  border: 1.5px solid var(--emerald);
+  background: #1B2821;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.56);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 14px, 0);
+  transition: opacity 0.18s, transform 0.2s cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+.act-complete-toast.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+
+.act-toast-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #7CE0A6;
+  margin-bottom: 3px;
+}
+
+.act-toast-msg {
+  font-size: 12.6px;
+  line-height: 1.45;
+  color: var(--ink-warm);
+}
+
+.act-toast-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Reduced Motion: collapse all transitions to 0ms */
 @media (prefers-reduced-motion: reduce) {
   .objective-bar,
   .step-indicator,
+  .act-tab-indicator,
+  .act-complete-toast,
   .manual-cat-indicator,
   .output-overlay,
   .term-overlay,
@@ -2129,6 +2402,7 @@ a:focus-visible {
   .top-btn,
   .mini-btn,
   .step-nav-btn,
+  .act-tab-btn,
   .term-pill,
   .term-inline,
   .manual-cat-btn,

@@ -21,11 +21,18 @@ MIN_RAYLIB_JUMP_VEL   :: f32(-2400.0)
 MAX_RAYLIB_JUMP_VEL   :: f32(800.0)
 MIN_RAYLIB_GRAVITY    :: f32(-400.0)
 MAX_RAYLIB_GRAVITY    :: f32(5000.0)
+MIN_TD_GOLD           :: 40
+MAX_TD_GOLD           :: 2000
+MIN_TD_WAVE_SPEED     :: f32(0.5)
+MAX_TD_WAVE_SPEED     :: f32(4.0)
+MIN_TD_TOWER_RANGE    :: f32(60.0)
+MAX_TD_TOWER_RANGE    :: f32(400.0)
 
 Runner_Config :: struct {
 	odin_bin:            string,
 	repo_root:           string,
 	starter_project_dir: string,
+	td_starter_dir:      string,
 }
 
 Proc_Output :: struct {
@@ -841,5 +848,189 @@ build_or_launch_raylib :: proc(
 	resp.ok = true
 	resp.pid = int(pid)
 	resp.message = fmt.aprintf("Launched Catbot's Native Raylib Cartridge (JUMP_VEL=%.0f, GRAVITY=%.0f)!", jump_vel, gravity, allocator = alloc)
+	return resp
+}
+
+build_or_launch_tower_defense :: proc(
+	rt: ^Runner_Runtime,
+	req: Launch_TD_Request,
+	dry_run: bool,
+	alloc: mem.Allocator,
+) -> (resp: Launch_TD_Response) {
+	if math.is_nan(req.wave_speed) || math.is_inf(req.wave_speed, 0) ||
+	   math.is_nan(req.tower_range) || math.is_inf(req.tower_range, 0) {
+		resp.ok = false
+		resp.message = strings.clone("waveSpeed and towerRange must be finite numbers.", alloc)
+		return resp
+	}
+
+	start_gold := clamp(req.start_gold, MIN_TD_GOLD, MAX_TD_GOLD)
+	wave_speed := clamp(req.wave_speed, MIN_TD_WAVE_SPEED, MAX_TD_WAVE_SPEED)
+	tower_range := clamp(req.tower_range, MIN_TD_TOWER_RANGE, MAX_TD_TOWER_RANGE)
+	resp.start_gold = start_gold
+	resp.wave_speed = wave_speed
+	resp.tower_range = tower_range
+	resp.dry_run = dry_run
+
+	heap := rt.heap_alloc if rt.heap_alloc.procedure != nil else context.allocator
+	dir_alloc := alloc if dry_run else heap
+	tmp_dir, mk_err := os.make_directory_temp("", "catbot-td-*", dir_alloc)
+	if mk_err != nil {
+		resp.ok = false
+		resp.message = strings.clone("Failed to create temp Tower Defense build directory.", alloc)
+		return resp
+	}
+
+	cleanup_tmp := true
+	defer if cleanup_tmp {
+		_ = os.remove_all(tmp_dir)
+		delete(tmp_dir, dir_alloc)
+	}
+
+	source_files := []string{"main.odin", "grid.odin", "aseprite.odin", "game.odin"}
+	for name in source_files {
+		src_path, _ := filepath.join({rt.cfg.td_starter_dir, name}, context.temp_allocator)
+		data, r_err := os.read_entire_file(src_path, context.temp_allocator)
+		if r_err != nil {
+			resp.ok = false
+			resp.message = fmt.aprintf("Missing tower-defense-starter file: %s", name, allocator = alloc)
+			return resp
+		}
+		dst_path, _ := filepath.join({tmp_dir, name}, context.temp_allocator)
+		if w_err := os.write_entire_file(dst_path, data); w_err != nil {
+			resp.ok = false
+			resp.message = strings.clone("Failed to stage tower-defense-starter source files.", alloc)
+			return resp
+		}
+	}
+
+	assets_dst_dir, _ := filepath.join({tmp_dir, "assets"}, context.temp_allocator)
+	if mk_assets_err := os.make_directory_all(assets_dst_dir); mk_assets_err != nil {
+		resp.ok = false
+		resp.message = strings.clone("Failed to create temp assets directory.", alloc)
+		return resp
+	}
+
+	asset_files := []string{
+		"clockwork_creep.png",
+		"clockwork_creep.json",
+		"brass_towers.png",
+		"brass_towers.json",
+		"fx_sparks.png",
+		"fx_sparks.json",
+	}
+	for name in asset_files {
+		src_path, _ := filepath.join({rt.cfg.td_starter_dir, "assets", name}, context.temp_allocator)
+		data, r_err := os.read_entire_file(src_path, context.temp_allocator)
+		if r_err != nil {
+			resp.ok = false
+			resp.message = fmt.aprintf("Missing tower-defense-starter asset: %s", name, allocator = alloc)
+			return resp
+		}
+		dst_path, _ := filepath.join({assets_dst_dir, name}, context.temp_allocator)
+		if w_err := os.write_entire_file(dst_path, data); w_err != nil {
+			resp.ok = false
+			resp.message = strings.clone("Failed to stage tower-defense-starter assets.", alloc)
+			return resp
+		}
+	}
+
+	tuning_src := fmt.tprintf(
+		"package td_game\n\nSTART_GOLD  :: %d\nWAVE_SPEED  :: f32(%.3f)\nTOWER_RANGE :: f32(%.3f)\n",
+		start_gold,
+		wave_speed,
+		tower_range,
+	)
+	tuning_path, _ := filepath.join({tmp_dir, "workshop_tuning.odin"}, context.temp_allocator)
+	if w_err := os.write_entire_file(tuning_path, tuning_src); w_err != nil {
+		resp.ok = false
+		resp.message = strings.clone("Failed to write validated TD tuning constants.", alloc)
+		return resp
+	}
+
+	bin_path, _ := filepath.join({tmp_dir, "brass_bastion_td"}, context.temp_allocator)
+	build_cmd := []string{
+		rt.cfg.odin_bin,
+		"build",
+		tmp_dir,
+		fmt.tprintf("-out:%s", bin_path),
+		"-debug",
+	}
+	build_env := build_minimal_env(true, tmp_dir, context.temp_allocator)
+	build_out, build_ok := run_command_with_timeout(
+		&rt.spawn_mutex,
+		build_cmd,
+		tmp_dir,
+		build_env,
+		RAYLIB_BUILD_TIMEOUT,
+		MAX_CAPTURE_BYTES,
+		context.temp_allocator,
+	)
+	resp.compile_ms = i64(time.duration_milliseconds(build_out.elapsed))
+	if !build_ok || build_out.timed_out || build_out.exit_code != 0 {
+		resp.ok = false
+		resp.message = strings.clone("Failed to build native Brass Bastion Tower Defense.", alloc)
+		return resp
+	}
+
+	if dry_run {
+		resp.ok = true
+		resp.message = fmt.aprintf(
+			"Brass Bastion TD compiled cleanly (GOLD=%d, SPEED=%.1fx, RANGE=%.0f).",
+			start_gold,
+			wave_speed,
+			tower_range,
+			allocator = alloc,
+		)
+		return resp
+	}
+
+	stop_active_raylib(rt)
+
+	pid, _, _, spawned := spawn_in_process_group(
+		&rt.spawn_mutex,
+		{bin_path},
+		tmp_dir,
+		nil,
+		false,
+	)
+	if !spawned {
+		resp.ok = false
+		resp.message = strings.clone("Built Brass Bastion TD, but failed to start native window.", alloc)
+		return resp
+	}
+
+	cleanup_tmp = false
+
+	args := new(Raylib_Reaper_Args, heap)
+	args^ = Raylib_Reaper_Args{
+		rt      = rt,
+		pid     = pid,
+		tmp_dir = strings.clone(tmp_dir, heap),
+	}
+
+	prev_alloc := context.allocator
+	context.allocator = heap
+	reaper := thread.create(raylib_reaper_proc)
+	context.allocator = prev_alloc
+	reaper.data = args
+
+	sync.mutex_lock(&rt.raylib.mu)
+	rt.raylib.pid = pid
+	rt.raylib.tmp_dir = tmp_dir
+	rt.raylib.reaper = reaper
+	sync.mutex_unlock(&rt.raylib.mu)
+
+	thread.start(reaper)
+
+	resp.ok = true
+	resp.pid = int(pid)
+	resp.message = fmt.aprintf(
+		"Launched Brass Bastion Tower Defense (GOLD=%d, SPEED=%.1fx, RANGE=%.0f)!",
+		start_gold,
+		wave_speed,
+		tower_range,
+		allocator = alloc,
+	)
 	return resp
 }

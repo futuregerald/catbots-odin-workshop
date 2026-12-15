@@ -1,8 +1,7 @@
 # Compiled binaries & debug symbols
 bin/
 odin-lab-server
-server.bin
-starter-project.bin
+*.bin
 *.dSYM/
 *.exe
 *.out

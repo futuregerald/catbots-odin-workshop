@@ -38,12 +38,14 @@ find_test_repo_root :: proc(alloc: mem.Allocator) -> string {
 @(private = "file")
 make_test_runner :: proc(repo_root: string) -> Runner_Runtime {
 	starter_dir, _ := filepath.join({repo_root, "starter-project"}, context.temp_allocator)
+	td_dir, _ := filepath.join({repo_root, "tower-defense-starter"}, context.temp_allocator)
 	odin_bin := find_test_odin_bin(context.temp_allocator)
 	return Runner_Runtime{
 		cfg = Runner_Config{
 			odin_bin            = odin_bin,
 			repo_root           = repo_root,
 			starter_project_dir = starter_dir,
+			td_starter_dir      = td_dir,
 		},
 		heap_alloc = context.allocator,
 	}
@@ -135,14 +137,39 @@ test_levels_schema_alignment :: proc(t: ^testing.T) {
 	payload := build_missions_payload(alloc)
 	testing.expect_value(t, payload.version, 1)
 	testing.expect_value(t, payload.session_minutes, 15)
-	testing.expect_value(t, len(payload.missions), 12)
-	testing.expect_value(t, len(payload.beats), 12)
+	testing.expect_value(t, len(payload.missions), 27)
+	testing.expect_value(t, len(payload.beats), 27)
+	testing.expect_value(t, len(payload.blueprints), 5)
 
+	total_bp_projects := 0
+	for bp, i in payload.blueprints {
+		testing.expect_value(t, bp.act, i + 1)
+		testing.expect_value(t, len(bp.projects), 3)
+		total_bp_projects += len(bp.projects)
+	}
+	testing.expect_value(t, total_bp_projects, 15)
+
+	act_counts: [6]int
 	for m, i in payload.missions {
 		testing.expect_value(t, m.number, i + 1)
+		testing.expect(t, m.act >= 1 && m.act <= 5, "act must be 1..5")
+		act_counts[m.act] += 1
 		testing.expect(t, strings.has_prefix(m.starter_code, "package main"), "every starter must begin with package main")
 		testing.expect(t, strings.has_prefix(m.solution_code, "package main"), "every solution must begin with package main")
 		testing.expect(t, len(m.lines) >= 2, "every mission must include interactive line anatomy")
+		testing.expect(t, len(m.goal_summary) > 0, "every mission must include goal_summary")
+		testing.expect(t, len(m.stage_hint) > 0, "every mission must include stage_hint")
+
+		if m.act == 2 {
+			testing.expect_value(t, m.launch_kind, "platformer")
+		}
+		if m.act == 4 || m.act == 5 {
+			testing.expect_value(t, m.launch_kind, "")
+		}
+		if m.id == "m16-economy-upgrades" {
+			testing.expect(t, m.can_launch_rl, "M16 must unlock tower defense launch")
+			testing.expect_value(t, m.launch_kind, "tower_defense")
+		}
 
 		b := m.beat
 		testing.expect_value(t, b.id, m.id)
@@ -154,6 +181,11 @@ test_levels_schema_alignment :: proc(t: ^testing.T) {
 		valid_kind := b.kind == "teach" || b.kind == "practise" || b.kind == "test" || b.kind == "twist" || b.kind == "rest" || b.kind == "climax"
 		testing.expect(t, valid_kind, "beat kind must match levels.schema.json enum")
 	}
+	testing.expect_value(t, act_counts[1], 6)
+	testing.expect_value(t, act_counts[2], 6)
+	testing.expect_value(t, act_counts[3], 5)
+	testing.expect_value(t, act_counts[4], 5)
+	testing.expect_value(t, act_counts[5], 5)
 
 	// Verify M9 includes real vendor/raylib/raylib.odin Source Dive excerpt.
 	m9, ok_m9 := find_mission("m9-sprites")
@@ -240,7 +272,7 @@ test_http_framing_and_security_guards :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_all_12_missions_solutions_pass_real_odin :: proc(t: ^testing.T) {
+test_all_27_missions_solutions_pass_real_odin :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
 	arena: virtual.Arena
@@ -251,7 +283,10 @@ test_all_12_missions_solutions_pass_real_odin :: proc(t: ^testing.T) {
 	repo_root := find_test_repo_root(alloc)
 	rt := make_test_runner(repo_root)
 
-	for m in get_all_missions() {
+	all := get_all_missions()
+	testing.expect_value(t, len(all), 27)
+
+	for m in all {
 		resp := run_odin_mission(&rt, m, m.solution_code, false, alloc)
 		testing.expectf(
 			t,
@@ -268,6 +303,16 @@ test_all_12_missions_solutions_pass_real_odin :: proc(t: ^testing.T) {
 			testing.expect_value(t, resp.telemetry.leaked_bytes, 0)
 			testing.expect_value(t, resp.telemetry.bad_frees, 0)
 			testing.expect_value(t, resp.telemetry.temp_leaked_bytes, 0)
+		}
+		if m.id == "m17-game-testing" {
+			testing.expect_value(t, resp.telemetry.wave_leaks, 0)
+			testing.expect_value(t, resp.telemetry.leaked_bytes, 0)
+			testing.expect(t, resp.telemetry.oom_handled, "M17 solution must handle injected OOM")
+			testing.expect_value(t, resp.telemetry.tests_passed, 4)
+		}
+		if m.act == 4 || m.act == 5 {
+			testing.expect_value(t, resp.telemetry.leaks, 0)
+			testing.expect_value(t, resp.telemetry.arena_leaks, 0)
 		}
 	}
 }
@@ -424,6 +469,99 @@ test_extreme_reactions_timeout_and_truncation :: proc(t: ^testing.T) {
 	r_aba := run_odin_mission(&rt, m12, m12.starter_code, false, alloc)
 	testing.expect(t, !r_aba.passed && has_reaction(r_aba.reactions, "aba_hijack"), "M12 starter -> aba_hijack")
 
+	// Act III extreme dares (M13-M17)
+	m13, _ := find_mission("m13-pathfinding")
+	r_m13_block := run_odin_mission(&rt, m13, m13.dares[0].code, false, alloc)
+	testing.expect(t, !r_m13_block.passed && has_reaction(r_m13_block.reactions, "path_blocked"), "M13 starter -> path_blocked")
+	r_m13_tp := run_odin_mission(&rt, m13, m13.dares[1].code, false, alloc)
+	testing.expect(t, !r_m13_tp.passed && has_reaction(r_m13_tp.reactions, "turbo_path"), "M13 diagonal dare -> turbo_path")
+
+	m14, _ := find_mission("m14-aseprite-towers")
+	r_m14_hyper := run_odin_mission(&rt, m14, m14.dares[0].code, false, alloc)
+	testing.expect(t, !r_m14_hyper.passed && has_reaction(r_m14_hyper.reactions, "hyper_anim"), "M14 2ms dare -> hyper_anim")
+	r_m14_sniper := run_odin_mission(&rt, m14, m14.dares[1].code, false, alloc)
+	testing.expect(t, !r_m14_sniper.passed && has_reaction(r_m14_sniper.reactions, "sniper_globe"), "M14 9999px dare -> sniper_globe")
+
+	m15, _ := find_mission("m15-projectiles-handles")
+	r_m15_aba := run_odin_mission(&rt, m15, m15.dares[0].code, false, alloc)
+	testing.expect(t, !r_m15_aba.passed && has_reaction(r_m15_aba.reactions, "aba_missile_hijack"), "M15 starter -> aba_missile_hijack")
+	r_m15_nuke := run_odin_mission(&rt, m15, m15.dares[1].code, false, alloc)
+	testing.expect(t, !r_m15_nuke.passed && has_reaction(r_m15_nuke.reactions, "nuke_bench"), "M15 280px splash -> nuke_bench")
+
+	m16, _ := find_mission("m16-economy-upgrades")
+	r_m16_gold := run_odin_mission(&rt, m16, m16.dares[0].code, false, alloc)
+	testing.expect(t, !r_m16_gold.passed && has_reaction(r_m16_gold.reactions, "infinite_gold_glitch"), "M16 -500g -> infinite_gold_glitch")
+	r_m16_spd := run_odin_mission(&rt, m16, m16.dares[1].code, false, alloc)
+	testing.expect(t, !r_m16_spd.passed && has_reaction(r_m16_spd.reactions, "ludicrous_speed"), "M16 10x -> ludicrous_speed")
+
+	m17, _ := find_mission("m17-game-testing")
+	r_m17_leak := run_odin_mission(&rt, m17, m17.dares[0].code, false, alloc)
+	testing.expect(t, !r_m17_leak.passed && has_reaction(r_m17_leak.reactions, "leak_alarm"), "M17 starter -> leak_alarm")
+	r_m17_oom := run_odin_mission(&rt, m17, m17.dares[1].code, false, alloc)
+	testing.expect(t, !r_m17_oom.passed && has_reaction(r_m17_oom.reactions, "oom_crash"), "M17 ignore OOM -> oom_crash")
+
+	// Act IV extreme dares (M18-M22)
+	m18, _ := find_mission("m18-threads-mutex")
+	r_m18_race := run_odin_mission(&rt, m18, m18.dares[0].code, false, alloc)
+	testing.expect(t, !r_m18_race.passed && has_reaction(r_m18_race.reactions, "data_race_corrupt"), "M18 unsynced -> data_race_corrupt")
+	r_m18_join := run_odin_mission(&rt, m18, m18.dares[1].code, false, alloc)
+	testing.expect(t, !r_m18_join.passed && has_reaction(r_m18_join.reactions, "forgotten_join"), "M18 early read -> forgotten_join")
+
+	m19, _ := find_mission("m19-channels")
+	r_m19_stall := run_odin_mission(&rt, m19, m19.dares[0].code, false, alloc)
+	testing.expect(t, !r_m19_stall.passed && !r_m19_stall.timed_out && has_reaction(r_m19_stall.reactions, "tube_stall"), "M19 unclosed chan -> tube_stall")
+	r_m19_tiny := run_odin_mission(&rt, m19, m19.dares[1].code, false, alloc)
+	testing.expect(t, r_m19_tiny.passed && has_reaction(r_m19_tiny.reactions, "tiny_buffer_burst"), "M19 cap=1 32 parcels -> tiny_buffer_burst")
+
+	m20, _ := find_mission("m20-worker-pool")
+	r_m20_zero := run_odin_mission(&rt, m20, m20.dares[0].code, false, alloc)
+	testing.expect(t, !r_m20_zero.passed && has_reaction(r_m20_zero.reactions, "pool_zero_stall"), "M20 workers=0 -> pool_zero_stall")
+	r_m20_over := run_odin_mission(&rt, m20, m20.dares[1].code, false, alloc)
+	testing.expect(t, r_m20_over.passed && has_reaction(r_m20_over.reactions, "pool_overdrive"), "M20 workers=64 -> pool_overdrive")
+
+	m21, _ := find_mission("m21-atomics-shutdown")
+	r_m21_cas := run_odin_mission(&rt, m21, m21.dares[0].code, false, alloc)
+	testing.expect(t, !r_m21_cas.passed && has_reaction(r_m21_cas.reactions, "cas_starvation_storm"), "M21 naive max -> cas_starvation_storm")
+	r_m21_kill := run_odin_mission(&rt, m21, m21.dares[1].code, false, alloc)
+	testing.expect(t, !r_m21_kill.passed && has_reaction(r_m21_kill.reactions, "hard_kill_leak"), "M21 ignore shutdown -> hard_kill_leak")
+
+	m22, _ := find_mission("m22-deadlock-backpressure")
+	r_m22_dead := run_odin_mission(&rt, m22, m22.dares[0].code, false, alloc)
+	testing.expect(t, !r_m22_dead.passed && !r_m22_dead.timed_out && has_reaction(r_m22_dead.reactions, "deadlock_freeze"), "M22 AB/BA -> deadlock_freeze")
+	r_m22_bp := run_odin_mission(&rt, m22, m22.dares[1].code, false, alloc)
+	testing.expect(t, r_m22_bp.passed && has_reaction(r_m22_bp.reactions, "queue_backpressure"), "M22 flood 32 -> queue_backpressure")
+
+	// Act V extreme dares (M23-M27)
+	m23, _ := find_mission("m23-http-framing")
+	r_m23_smug := run_odin_mission(&rt, m23, m23.dares[0].code, false, alloc)
+	testing.expect(t, !r_m23_smug.passed && has_reaction(r_m23_smug.reactions, "smuggling_alert"), "M23 CL+TE -> smuggling_alert")
+	r_m23_big := run_odin_mission(&rt, m23, m23.dares[1].code, false, alloc)
+	testing.expect(t, !r_m23_big.passed && has_reaction(r_m23_big.reactions, "payload_overflow"), "M23 256 KiB -> payload_overflow")
+
+	m24, _ := find_mission("m24-router-arena")
+	r_m24_leak := run_odin_mission(&rt, m24, m24.dares[0].code, false, alloc)
+	testing.expect(t, !r_m24_leak.passed && has_reaction(r_m24_leak.reactions, "arena_leak_flood"), "M24 drop defer -> arena_leak_flood")
+	r_m24_csrf := run_odin_mission(&rt, m24, m24.dares[1].code, false, alloc)
+	testing.expect(t, !r_m24_csrf.passed && has_reaction(r_m24_csrf.reactions, "csrf_blocked"), "M24 cross-site -> csrf_blocked")
+
+	m25, _ := find_mission("m25-json-contracts")
+	r_m25_bad := run_odin_mission(&rt, m25, m25.dares[0].code, false, alloc)
+	testing.expect(t, !r_m25_bad.passed && has_reaction(r_m25_bad.reactions, "malformed_json_jam"), "M25 broken JSON -> malformed_json_jam")
+	r_m25_422 := run_odin_mission(&rt, m25, m25.dares[1].code, false, alloc)
+	testing.expect(t, !r_m25_422.passed && has_reaction(r_m25_422.reactions, "cheat_score_422"), "M25 cheat score -> cheat_score_422")
+
+	m26, _ := find_mission("m26-auth-ratelimit")
+	r_m26_key := run_odin_mission(&rt, m26, m26.dares[0].code, false, alloc)
+	testing.expect(t, !r_m26_key.passed && has_reaction(r_m26_key.reactions, "timing_leak_warn"), "M26 forged key -> timing_leak_warn")
+	r_m26_rl := run_odin_mission(&rt, m26, m26.dares[1].code, false, alloc)
+	testing.expect(t, r_m26_rl.passed && has_reaction(r_m26_rl.reactions, "rate_limit_burst"), "M26 burst 12 -> rate_limit_burst")
+
+	m27, _ := find_mission("m27-prod-ops")
+	r_m27_502 := run_odin_mission(&rt, m27, m27.dares[0].code, false, alloc)
+	testing.expect(t, !r_m27_502.passed && has_reaction(r_m27_502.reactions, "drain_502_hazard"), "M27 readyz 200 on drain -> drain_502_hazard")
+	r_m27_flat := run_odin_mission(&rt, m27, m27.dares[1].code, false, alloc)
+	testing.expect(t, !r_m27_flat.passed && has_reaction(r_m27_flat.reactions, "metrics_flatline"), "M27 skip counter -> metrics_flatline")
+
 	// >64 KiB stdout spam drains without pipe deadlock and marks truncated=true
 	m1, _ := find_mission("m1-wake")
 	spam_m1 := `package main
@@ -470,6 +608,46 @@ test_raylib_dry_run_build :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_tower_defense_dry_run_build :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	repo_root := find_test_repo_root(alloc)
+	rt := make_test_runner(repo_root)
+
+	nan_resp := build_or_launch_tower_defense(&rt, Launch_TD_Request{
+		mission_id  = "m16-economy-upgrades",
+		start_gold  = 120,
+		wave_speed  = math.nan_f32(),
+		tower_range = 140.0,
+	}, true, alloc)
+	testing.expect(t, !nan_resp.ok, "NaN waveSpeed must be rejected")
+
+	inf_resp := build_or_launch_tower_defense(&rt, Launch_TD_Request{
+		mission_id  = "m16-economy-upgrades",
+		start_gold  = 120,
+		wave_speed  = 1.0,
+		tower_range = math.inf_f32(1),
+	}, true, alloc)
+	testing.expect(t, !inf_resp.ok, "Inf towerRange must be rejected")
+
+	ok_resp := build_or_launch_tower_defense(&rt, Launch_TD_Request{
+		mission_id  = "m16-economy-upgrades",
+		start_gold  = 5000,
+		wave_speed  = 2.0,
+		tower_range = 180.0,
+	}, true, alloc)
+	testing.expectf(t, ok_resp.ok && ok_resp.dry_run, "dry_run TD build must pass (msg=%s)", ok_resp.message)
+	testing.expect_value(t, ok_resp.start_gold, 2000)
+	testing.expect_value(t, ok_resp.wave_speed, f32(2.0))
+	testing.expect_value(t, ok_resp.tower_range, f32(180.0))
+}
+
+@(test)
 test_live_http_server_roundtrip_and_zero_leaks :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
@@ -506,9 +684,25 @@ test_live_http_server_roundtrip_and_zero_leaks :: proc(t: ^testing.T) {
 	r_health, ok2 := send_raw_http(p, fmt.tprintf("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
 	testing.expect(t, ok2 && strings.has_prefix(r_health, "HTTP/1.1 200 OK") && strings.contains(r_health, `"ok":true`), "GET /api/health must return ok:true")
 
-	// 3. GET /api/missions
+	// 3. GET /api/missions (Acts I-V: 27 missions + 5-Act Blueprints)
 	r_missions, ok3 := send_raw_http(p, fmt.tprintf("GET /api/missions HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
-	testing.expect(t, ok3 && strings.has_prefix(r_missions, "HTTP/1.1 200 OK") && strings.contains(r_missions, `"m12-finale"`), "GET /api/missions must return all 12 missions")
+	testing.expect(t, ok3 && strings.has_prefix(r_missions, "HTTP/1.1 200 OK") && strings.contains(r_missions, `"m18-threads-mutex"`) && strings.contains(r_missions, `"m27-prod-ops"`) && strings.contains(r_missions, `"blueprints"`), "GET /api/missions must return M1-M27 and blueprints")
+
+	// 3b. POST /api/launch-tower-defense?dryRun=1 & cross-site rejection
+	td_body := `{"missionId":"m16-economy-upgrades","startGold":160,"waveSpeed":1.5,"towerRange":160}`
+	td_req := fmt.tprintf(
+		"POST /api/launch-tower-defense?dryRun=1 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: http://127.0.0.1:%d\r\nContent-Type: application/json\r\nSec-Fetch-Site: same-origin\r\nContent-Length: %d\r\n\r\n%s",
+		p, p, len(td_body), td_body,
+	)
+	r_td, ok_td := send_raw_http(p, td_req, scratch_alloc)
+	testing.expect(t, ok_td && strings.has_prefix(r_td, "HTTP/1.1 200 OK") && strings.contains(r_td, `"dryRun":true`), "POST /api/launch-tower-defense?dryRun=1 must succeed")
+
+	td_xsite := fmt.tprintf(
+		"POST /api/launch-tower-defense?dryRun=1 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\nSec-Fetch-Site: cross-site\r\nContent-Length: %d\r\n\r\n%s",
+		p, len(td_body), td_body,
+	)
+	r_td_xsite, _ := send_raw_http(p, td_xsite, scratch_alloc)
+	testing.expect(t, strings.has_prefix(r_td_xsite, "HTTP/1.1 403 Forbidden"), "cross-site POST /api/launch-tower-defense -> 403")
 
 	// 4. GET /api/server-source whitelist
 	r_src, ok4 := send_raw_http(p, fmt.tprintf("GET /api/server-source?file=runner.odin HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)

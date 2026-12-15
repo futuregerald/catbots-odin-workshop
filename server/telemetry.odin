@@ -76,6 +76,57 @@ Telemetry_Data :: struct {
 	live_resolved:     bool    `json:"liveResolved"`,
 	spark_count:       int     `json:"sparkCount"`,
 	custom_msg:        string  `json:"customMsg"`,
+	// Act III (Tower Defense)
+	path_len:          int     `json:"pathLen"`,
+	path_blocked:      bool    `json:"pathBlocked"`,
+	placed_rejected:   bool    `json:"placedRejected"`,
+	shortest_ok:       bool    `json:"shortestOk"`,
+	frame_count:       int     `json:"frameCount"`,
+	frame_ms:          int     `json:"frameMs"`,
+	anim_tag:          string  `json:"animTag"`,
+	target_idx:        int     `json:"targetIdx"`,
+	tower_range:       f64     `json:"towerRange"`,
+	splash_hits:       int     `json:"splashHits"`,
+	splash_radius:     f64     `json:"splashRadius"`,
+	aba_hijacked:      bool    `json:"abaHijacked"`,
+	gold_left:         int     `json:"goldLeft"`,
+	tower_tier:        int     `json:"towerTier"`,
+	speed_mult:        f64     `json:"speedMult"`,
+	tests_passed:      int     `json:"testsPassed"`,
+	oom_handled:       bool    `json:"oomHandled"`,
+	wave_leaks:        int     `json:"waveLeaks"`,
+	// Act IV (Concurrency)
+	expected_count:    int     `json:"expectedCount"`,
+	actual_count:      int     `json:"actualCount"`,
+	race_detected:     bool    `json:"raceDetected"`,
+	lock_used:         bool    `json:"lockUsed"`,
+	sent_count:        int     `json:"sentCount"`,
+	recv_count:        int     `json:"recvCount"`,
+	chan_closed:       bool    `json:"chanClosed"`,
+	worker_count:      int     `json:"workerCount"`,
+	jobs_done:         int     `json:"jobsDone"`,
+	arena_leaks:       int     `json:"arenaLeaks"`,
+	cas_swaps:         int     `json:"casSwaps"`,
+	drained_cleanly:   bool    `json:"drainedCleanly"`,
+	deadlock_avoided:  bool    `json:"deadlockAvoided"`,
+	rejected_503:      int     `json:"rejected503"`,
+	accepted_jobs:     int     `json:"acceptedJobs"`,
+	// Act V (REST API)
+	http_status:       int     `json:"httpStatus"`,
+	smuggling_blocked: bool    `json:"smugglingBlocked"`,
+	body_cap_enforced: bool    `json:"bodyCapEnforced"`,
+	route_matched:     string  `json:"routeMatched"`,
+	request_id:        string  `json:"requestId"`,
+	arena_destroyed:   bool    `json:"arenaDestroyed"`,
+	json_valid:        bool    `json:"jsonValid"`,
+	error_code:        string  `json:"errorCode"`,
+	hmac_valid:        bool    `json:"hmacValid"`,
+	constant_time_ok:  bool    `json:"constantTimeOk"`,
+	rate_limited:      int     `json:"rateLimited"`,
+	retry_after_sec:   int     `json:"retryAfterSec"`,
+	health_ok:         bool    `json:"healthOk"`,
+	metrics_requests:  int     `json:"metricsRequests"`,
+	ephemeral_port:    int     `json:"ephemeralPort"`,
 }
 
 Run_Request :: struct {
@@ -116,6 +167,24 @@ Launch_Raylib_Response :: struct {
 	gravity:    f32    `json:"gravity"`,
 	compile_ms: i64    `json:"compileMs"`,
 	message:    string `json:"message"`,
+}
+
+Launch_TD_Request :: struct {
+	mission_id:  string `json:"missionId"`,
+	start_gold:  int    `json:"startGold"`,
+	wave_speed:  f32    `json:"waveSpeed"`,
+	tower_range: f32    `json:"towerRange"`,
+}
+
+Launch_TD_Response :: struct {
+	ok:          bool   `json:"ok"`,
+	pid:         int    `json:"pid"`,
+	dry_run:     bool   `json:"dryRun"`,
+	start_gold:  int    `json:"startGold"`,
+	wave_speed:  f32    `json:"waveSpeed"`,
+	tower_range: f32    `json:"towerRange"`,
+	compile_ms:  i64    `json:"compileMs"`,
+	message:     string `json:"message"`,
 }
 
 strip_tmp_dir_prefixes :: proc(text, tmp_dir: string, alloc: mem.Allocator) -> string {
@@ -162,6 +231,14 @@ friendly_compiler_tip :: proc(file, message: string) -> string {
 		return "Odin checks that every `union #no_nil` or `enum` variant is handled in `switch` (or use `#partial switch` when intentionally handling a subset)."
 	case strings.contains(lower, "is not a constant") || strings.contains(lower, "cannot be a constant"):
 		return "Use `::` for compile-time constants and procedures, and `:=` for runtime variables that can change."
+	case strings.contains(lower, "chan") && strings.contains(lower, "^chan"):
+		return "Pass channels by value (`chan.close(ch)` / `chan.destroy(ch)`), NOT `&ch` — Odin's `chan.Chan` already embeds `using impl: ^Raw_Chan`."
+	case strings.contains(lower, "sync.guard"):
+		return "`sync.guard(&mu)` uses `@(deferred_in=mutex_unlock)` and unlocks automatically at the end of its enclosing `{ }` block."
+	case strings.contains(lower, "hmac"):
+		return "`hmac.sum(.SHA256, dst[:], msg, key)` takes `msg` BEFORE `key`!"
+	case strings.contains(lower, "compare_constant_time"):
+		return "`crypto.compare_constant_time(a, b)` returns `int` (`1` when equal, `0` otherwise), so compare with `== 1`."
 	}
 	return ""
 }
@@ -262,7 +339,6 @@ extract_nonced_events :: proc(
 	return strings.to_string(sb), data, found
 }
 
-@(private = "file")
 push_reaction :: proc(
 	list: ^[dynamic]Reaction,
 	id, severity, title, kenji_line, animation: string,
@@ -916,6 +992,10 @@ evaluate_mission_outcome :: proc(
 			return true, list[:], strings.clone("Grand Workshop Finale complete! Launch your native Raylib cartridge or tackle Capstone Breakout!", alloc)
 		}
 		return false, list[:], strings.clone("Complete `screen_name`, generational `resolve_drone`, and `#soa` `emit_sparks` to finish the finale.", alloc)
+	}
+
+	if act_passed, act_summary, handled := evaluate_act3_5_outcome(mission_id, data, &list, alloc); handled {
+		return act_passed, list[:], act_summary
 	}
 
 	return true, list[:], strings.clone("Run complete!", alloc)

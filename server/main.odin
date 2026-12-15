@@ -187,10 +187,12 @@ start_server :: proc(
 	state.server_dir, _ = filepath.join({repo_root, "server"}, alloc)
 	state.runner.heap_alloc = alloc
 	starter_dir, _ := filepath.join({repo_root, "starter-project"}, alloc)
+	td_starter_dir, _ := filepath.join({repo_root, "tower-defense-starter"}, alloc)
 	state.runner.cfg = Runner_Config{
 		odin_bin            = strings.clone(odin_bin, alloc),
 		repo_root           = state.repo_root,
 		starter_project_dir = starter_dir,
+		td_starter_dir      = td_starter_dir,
 	}
 
 	ep := net.Endpoint{
@@ -242,6 +244,7 @@ destroy_server_fields :: proc(state: ^Server_State) {
 	delete(state.server_dir, alloc)
 	delete(state.runner.cfg.odin_bin, alloc)
 	delete(state.runner.cfg.starter_project_dir, alloc)
+	delete(state.runner.cfg.td_starter_dir, alloc)
 	delete(state.odin_version, alloc)
 }
 

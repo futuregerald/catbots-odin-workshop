@@ -154,7 +154,11 @@ const saved = loadSavedState();
 
 const state = {
   missions: [],
+  blueprints: [],
   missionId: saved.missionId || 'm1-wake',
+  missionActFilter: 'all', // 'all' | 1..5
+  blueprintActFilter: 1, // 1..5 | 'all'
+  toastAct: null,
   tab: 'discover', // discover | edit
   selectedLine: -1,
   walkthroughIndex: 0, // 0..N-1 for guided line walkthrough, -1 for Goal
@@ -179,6 +183,9 @@ const state = {
   activeServerFile: 'main.odin',
   tunedJumpVel: -420,
   tunedGravity: 980,
+  tunedStartGold: 120,
+  tunedWaveSpeed: 1.0,
+  tunedTowerRange: 140.0,
 };
 
 // Stage B game-anything compatibility hook
@@ -468,15 +475,16 @@ function renderObjectiveBar() {
     lbl.textContent = 'PASSED';
     const idx = state.missions.findIndex((x) => x.id === m.id);
     const nextM = idx >= 0 && idx < state.missions.length - 1 ? state.missions[idx + 1] : null;
+    const totalCount = state.missions.length || 27;
     const clearMsg = nextM
       ? `Mission clear! Experiment with extreme values below or click Next: M${nextM.number} →`
-      : 'All 12 missions clear! Click Launch Raylib above to play the native desktop cartridge.';
+      : `All ${totalCount} missions clear! Explore Build It Yourself Blueprints or launch your native Odin apps.`;
     txt.innerHTML = formatInlineCode(clearMsg, true);
     const hintEl = $('stage-hint');
     if (hintEl) {
       hintEl.textContent = nextM
         ? `Mission clear! Try a dare below or click Next: M${nextM.number} →`
-        : 'All 12 missions clear! Click Launch Raylib above to play!';
+        : `All ${totalCount} missions clear! Open Blueprints to keep building!`;
     }
   } else {
     lbl.textContent = 'GOAL';
@@ -806,6 +814,19 @@ function renderExperimentPills() {
     row.appendChild(cmpBtn);
   }
 
+  // Act Finale Blueprint shortcut pill
+  const bpForMission = state.blueprints.find((bp) => bp.unlockMissionId === m.id);
+  if (bpForMission) {
+    const bpBtn = document.createElement('button');
+    bpBtn.type = 'button';
+    bpBtn.className = 'try-btn' + (state.completed[m.id] ? ' next-btn' : '');
+    bpBtn.textContent = `Act ${bpForMission.act} Blueprints`;
+    bpBtn.addEventListener('click', () => {
+      openBlueprintsDrawer(bpForMission.act);
+    });
+    row.appendChild(bpBtn);
+  }
+
   // Next Mission button (highlighted once passed)
   const idx = state.missions.findIndex((x) => x.id === m.id);
   if (idx >= 0 && idx < state.missions.length - 1) {
@@ -833,8 +854,9 @@ function selectMission(missionId) {
   state.lastRun = null;
   persist();
 
-  $('topbar-mission-label').textContent = `M${m.number} · ${m.title}`;
-  $('stage-title').textContent = `M${m.number} · ${m.title}`;
+  const cleanTitle = (m.title || '').replace(/`/g, '');
+  $('topbar-mission-label').textContent = `M${m.number} · ${cleanTitle}`;
+  $('stage-title').textContent = `M${m.number} · ${cleanTitle}`;
   $('file-name').textContent = m.fileName;
   $('quirk-counter').textContent = `Quirks ${state.quirks.length}`;
 
@@ -848,12 +870,26 @@ function selectMission(missionId) {
     $('stage-hint').textContent = `${m.subtitle.replace(/`/g, '')} — pull RUN!`;
   }
 
-  // Topbar fixed-slot Act II controls (CLS = 0)
+  // Context-aware fixed-width Topbar CTA (CLS = 0 across Acts I-V)
   const launchBtn = $('btn-launch-raylib');
-  launchBtn.classList.toggle('locked', !m.canLaunchRaylib);
-  launchBtn.title = m.canLaunchRaylib
-    ? 'Build & open the real native desktop Raylib cartridge with your tuned physics'
-    : 'Unlocks in Act II (M7-M12)';
+  const launchLbl = $('launch-cta-label');
+  if (m.act === 1) {
+    launchBtn.classList.add('locked');
+    if (launchLbl) launchLbl.textContent = 'Launch Raylib';
+    launchBtn.title = 'Unlocks in Act II (M7-M12)';
+  } else if (m.act === 2) {
+    launchBtn.classList.remove('locked');
+    if (launchLbl) launchLbl.textContent = 'Launch Raylib';
+    launchBtn.title = 'Build & open the real native desktop Catbot \'86 Raylib platformer';
+  } else if (m.act === 3) {
+    launchBtn.classList.remove('locked');
+    if (launchLbl) launchLbl.textContent = 'Launch Tower Defense';
+    launchBtn.title = 'Build & open the native Brass Bastion Tower Defense desktop game with your tuned settings';
+  } else {
+    launchBtn.classList.remove('locked');
+    if (launchLbl) launchLbl.textContent = 'Run Starters';
+    launchBtn.title = `Open Act ${m.act} Build-It-Yourself Blueprints & starter project commands`;
+  }
 
   const diveBtn = $('btn-source-dive');
   const hasDive = !!(m.sourceDive && m.sourceDive.excerpt) || !!RAYLIB_FALLBACK_DIVES[m.id];
@@ -915,7 +951,7 @@ async function runCode(mode = 'run') {
       }
     }
 
-    // Track M8 tuned physics for Launch Raylib
+    // Track M8 tuned physics for Launch Raylib & M14/M16 tuned stats for Launch Tower Defense
     if (m.id === 'm8-physics' && res.telemetry) {
       if (typeof res.telemetry.jumpVel === 'number' && Number.isFinite(res.telemetry.jumpVel)) {
         state.tunedJumpVel = res.telemetry.jumpVel;
@@ -924,10 +960,28 @@ async function runCode(mode = 'run') {
         state.tunedGravity = res.telemetry.gravity;
       }
     }
+    if (m.id === 'm14-aseprite-towers' && res.telemetry) {
+      if (typeof res.telemetry.towerRange === 'number' && Number.isFinite(res.telemetry.towerRange) && res.telemetry.towerRange >= 60 && res.telemetry.towerRange <= 400) {
+        state.tunedTowerRange = res.telemetry.towerRange;
+      }
+    }
+    if (m.id === 'm16-economy-upgrades' && res.telemetry) {
+      if (typeof res.telemetry.goldLeft === 'number' && Number.isFinite(res.telemetry.goldLeft) && res.telemetry.goldLeft >= 40 && res.telemetry.goldLeft <= 2000) {
+        state.tunedStartGold = Math.max(120, Math.round(res.telemetry.goldLeft));
+      }
+      if (typeof res.telemetry.speedMult === 'number' && Number.isFinite(res.telemetry.speedMult) && res.telemetry.speedMult >= 0.5 && res.telemetry.speedMult <= 4.0) {
+        state.tunedWaveSpeed = res.telemetry.speedMult;
+      }
+    }
 
+    const wasCompleted = !!state.completed[m.id];
     if (res.passed) {
       state.completed[m.id] = true;
       persist();
+      const actBp = state.blueprints.find((bp) => bp.unlockMissionId === m.id);
+      if (actBp && !wasCompleted) {
+        showActCompleteToast(actBp);
+      }
     }
 
     const primaryAnim = stage.applyRunResult(m.id, res);
@@ -971,13 +1025,26 @@ async function runCode(mode = 'run') {
   }
 }
 
-async function launchNativeRaylib() {
+async function handleTopbarCtaClick() {
   const m = activeMission();
-  if (!m || !m.canLaunchRaylib) {
-    setKenjiSpeech('Native desktop Raylib launches unlock in Act II (M7-M12). Jump there anytime via Mission Map (M)!', 'Act II');
+  if (!m) return;
+  if (m.act === 1) {
+    setKenjiSpeech('Native desktop launches unlock in Act II (Raylib Platformer) and Act III (Brass Bastion Tower Defense). Jump there anytime via Mission Map (M)!', 'Acts II-III');
     audio.click();
     return;
   }
+  if (m.act >= 4) {
+    openBlueprintsDrawer(m.act);
+    return;
+  }
+  if (m.act === 3) {
+    await launchNativeTowerDefense(m);
+    return;
+  }
+  await launchNativeRaylib(m);
+}
+
+async function launchNativeRaylib(m) {
   setStatus('busy', 'Compiling native Raylib cartridge...');
   audio.lever();
   try {
@@ -1009,12 +1076,66 @@ async function launchNativeRaylib() {
   }
 }
 
+async function launchNativeTowerDefense(m) {
+  setStatus('busy', 'Compiling Brass Bastion Tower Defense...');
+  audio.lever();
+  try {
+    const resp = await fetch('/api/launch-tower-defense', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        missionId: m.id,
+        startGold: state.tunedStartGold,
+        waveSpeed: state.tunedWaveSpeed,
+        towerRange: state.tunedTowerRange,
+      }),
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      setStatus('ok', `Tower Defense launched (PID ${data.pid})`);
+      setKenjiSpeech(
+        `Brass Bastion Tower Defense launched with START_GOLD=${data.startGold}g, WAVE_SPEED=${Number(data.waveSpeed).toFixed(1)}x, TOWER_RANGE=${Math.round(data.towerRange)}px!`,
+        'Tower Defense'
+      );
+      audio.chirp();
+    } else {
+      setStatus('err', 'Tower Defense launch failed');
+      setKenjiSpeech(data.message || data.error || 'Could not launch native Tower Defense window.', 'Launch Error');
+      audio.buzz();
+    }
+  } catch (err) {
+    setStatus('err', 'Launch request failed');
+    setKenjiSpeech(`Launch request failed: ${err.message}`, 'Error');
+  }
+}
+
+function showActCompleteToast(bp) {
+  const toast = $('act-complete-toast');
+  if (!toast || !bp) return;
+  state.toastAct = bp.act;
+  $('act-toast-kicker').textContent = `ACT ${bp.act} COMPLETE · BUILD IT YOURSELF`;
+  $('act-toast-msg').textContent = bp.kenjiCongrats || `You cleared ${bp.actTitle}! Ready for 3 standalone extension projects?`;
+  toast.classList.add('open');
+  toast.setAttribute('aria-hidden', 'false');
+}
+
+function hideActCompleteToast() {
+  const toast = $('act-complete-toast');
+  if (!toast) return;
+  toast.classList.remove('open');
+  toast.setAttribute('aria-hidden', 'true');
+}
+
 /* ==================== SLIDE-OVER DRAWERS (M, G, S, D) ==================== */
 
 function closeDrawers() {
+  const activeEl = document.activeElement;
+  if (activeEl && typeof activeEl.closest === 'function' && activeEl.closest('.drawer')) {
+    activeEl.blur();
+  }
   state.activeDrawer = null;
   $('drawer-backdrop').classList.remove('open');
-  ['drawer-missions', 'drawer-manual', 'drawer-server', 'drawer-dive'].forEach((id) => {
+  ['drawer-missions', 'drawer-blueprints', 'drawer-manual', 'drawer-server', 'drawer-dive'].forEach((id) => {
     const el = $(id);
     if (!el) return;
     el.classList.remove('open');
@@ -1026,8 +1147,19 @@ function closeDrawers() {
   $('btn-source-dive').classList.remove('active');
 }
 
+function openBlueprintsDrawer(actFilter = null) {
+  if (actFilter !== null) {
+    state.blueprintActFilter = actFilter;
+  } else {
+    const m = activeMission();
+    state.blueprintActFilter = m ? m.act : 1;
+  }
+  hideActCompleteToast();
+  openDrawer('blueprints');
+}
+
 function openDrawer(kind, focusTermId = null) {
-  if (state.activeDrawer === kind && !focusTermId) {
+  if (state.activeDrawer === kind && !focusTermId && kind !== 'blueprints') {
     closeDrawers();
     return;
   }
@@ -1037,10 +1169,18 @@ function openDrawer(kind, focusTermId = null) {
   $('drawer-backdrop').classList.add('open');
 
   if (kind === 'missions') {
+    renderMissionActTabs();
     renderMissionMap();
     $('drawer-missions').classList.add('open');
     $('drawer-missions').setAttribute('aria-hidden', 'false');
     $('btn-mission-map').classList.add('active');
+    requestAnimationFrame(() => updateActTabIndicator('mission-act-list', 'mission-act-indicator'));
+  } else if (kind === 'blueprints') {
+    renderBlueprintActTabs();
+    renderBlueprintsBody();
+    $('drawer-blueprints').classList.add('open');
+    $('drawer-blueprints').setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => updateActTabIndicator('blueprint-act-list', 'blueprint-act-indicator'));
   } else if (kind === 'manual') {
     if (focusTermId) {
       state.manualCategory = 'All';
@@ -1224,20 +1364,80 @@ function copyTextWithFeedback(text, btn) {
   }
 }
 
+const ACT_GROUPS = [
+  { act: 1, short: 'Act I', title: 'Act I · Pure Odin From Line 0', sub: 'M1-M6 · Packages, types, loops, pointers, slices & zero-leak memory' },
+  { act: 2, short: 'Act II', title: 'Act II · Raylib Game Dev & Native Cartridge', sub: 'M7-M12 · 60 FPS loop, physics, sprites, Camera2D, arenas & #soa' },
+  { act: 3, short: 'Act III', title: 'Act III · Brass Bastion Tower Defense', sub: 'M13-M17 · Flow-field BFS, Aseprite JSON, {idx,gen}, upgrades & OOM tests' },
+  { act: 4, short: 'Act IV', title: 'Act IV · Concurrency: Basic to Advanced', sub: 'M18-M22 · Threads, sync.guard, channels, worker pool, CAS & 503 backpressure' },
+  { act: 5, short: 'Act V', title: 'Act V · Production REST API Server', sub: 'M23-M27 · HTTP framing, router arena, JSON contracts, HMAC, rate limit & :0 ops' },
+];
+
+function updateActTabIndicator(listId, indicatorId) {
+  const list = $(listId);
+  const ind = $(indicatorId);
+  const activeBtn = list && list.querySelector('.act-tab-btn.active');
+  if (!ind || !activeBtn) return;
+  ind.style.width = `${activeBtn.offsetWidth}px`;
+  ind.style.transform = `translate3d(${activeBtn.offsetLeft}px, 0, 0)`;
+}
+
+function renderMissionActTabs() {
+  const list = $('mission-act-list');
+  if (!list) return;
+  list.innerHTML = '';
+  const items = [{ value: 'all', label: 'All (27)' }, ...ACT_GROUPS.map((g) => ({ value: g.act, label: g.short }))];
+  items.forEach((it) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.role = 'tab';
+    const active = state.missionActFilter === it.value;
+    btn.className = 'act-tab-btn' + (active ? ' active' : '');
+    btn.dataset.act = String(it.value);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    btn.textContent = it.label;
+    btn.addEventListener('click', () => {
+      state.missionActFilter = it.value;
+      renderMissionActTabs();
+      renderMissionMap();
+      updateActTabIndicator('mission-act-list', 'mission-act-indicator');
+      audio.click();
+    });
+    list.appendChild(btn);
+  });
+  updateActTabIndicator('mission-act-list', 'mission-act-indicator');
+}
+
 function renderMissionMap() {
   const body = $('mission-map-body');
+  const totalCount = state.missions.length || 27;
   const doneCount = state.missions.filter((m) => state.completed[m.id]).length;
-  $('drawer-missions-sub').textContent = `${doneCount}/12 completed · ${state.quirks.length} Workshop Quirks discovered · Auto-saved locally`;
+  $('drawer-missions-sub').textContent = `${doneCount}/${totalCount} completed · ${state.quirks.length} Workshop Quirks discovered · Auto-saved locally`;
 
-  const acts = [
-    { act: 1, title: 'Act I · Pure Odin From Line 0', sub: 'M1-M6 · Packages, types, loops, pointers, slices & zero-leak memory' },
-    { act: 2, title: 'Act II · Raylib Game Dev & Native Cartridge', sub: 'M7-M12 · 60 FPS loop, physics, sprites, Camera2D, arenas & #soa' },
-  ];
+  const visibleActs = state.missionActFilter === 'all'
+    ? ACT_GROUPS
+    : ACT_GROUPS.filter((g) => g.act === state.missionActFilter);
 
   body.innerHTML = '';
-  acts.forEach((group) => {
+  visibleActs.forEach((group) => {
     const sec = document.createElement('section');
-    sec.innerHTML = `<div class="act-heading"><h3>${group.title}</h3><span>${group.sub}</span></div>`;
+    const head = document.createElement('div');
+    head.className = 'act-heading';
+    head.innerHTML = `<div><h3>${escapeHtml(group.title)}</h3><span>${escapeHtml(group.sub)}</span></div>`;
+
+    const bpForAct = state.blueprints.find((b) => b.act === group.act);
+    if (bpForAct) {
+      const right = document.createElement('div');
+      right.className = 'act-heading-right';
+      const bpBtn = document.createElement('button');
+      bpBtn.type = 'button';
+      bpBtn.className = 'mini-btn';
+      bpBtn.textContent = `Blueprints (${(bpForAct.projects || []).length})`;
+      bpBtn.addEventListener('click', () => openBlueprintsDrawer(group.act));
+      right.appendChild(bpBtn);
+      head.appendChild(right);
+    }
+    sec.appendChild(head);
+
     const grid = document.createElement('div');
     grid.className = 'mission-list';
 
@@ -1253,7 +1453,7 @@ function renderMissionMap() {
           : `<span>${m.minutes} min</span>`;
         btn.innerHTML =
           `<div class="mission-item-top"><span>M${m.number} · ${escapeHtml(m.fileName)}</span>${statusMarkup}</div>` +
-          `<div class="mission-item-title">${escapeHtml(m.title)}</div>` +
+          `<div class="mission-item-title">${escapeHtml((m.title || '').replace(/`/g, ''))}</div>` +
           `<div class="mission-item-sub">${escapeHtml(m.subtitle.replace(/`/g, ''))}</div>`;
         btn.addEventListener('click', () => {
           selectMission(m.id);
@@ -1265,6 +1465,98 @@ function renderMissionMap() {
 
     sec.appendChild(grid);
     body.appendChild(sec);
+  });
+}
+
+function renderBlueprintActTabs() {
+  const list = $('blueprint-act-list');
+  if (!list) return;
+  list.innerHTML = '';
+  const totalProjects = state.blueprints.reduce((sum, bp) => sum + ((bp.projects || []).length), 0);
+  const items = [
+    ...ACT_GROUPS.map((g) => ({ value: g.act, label: g.short })),
+    { value: 'all', label: `All (${totalProjects || 15})` },
+  ];
+  items.forEach((it) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.role = 'tab';
+    const active = state.blueprintActFilter === it.value;
+    btn.className = 'act-tab-btn' + (active ? ' active' : '');
+    btn.dataset.bpAct = String(it.value);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    btn.textContent = it.label;
+    btn.addEventListener('click', () => {
+      state.blueprintActFilter = it.value;
+      renderBlueprintActTabs();
+      renderBlueprintsBody();
+      updateActTabIndicator('blueprint-act-list', 'blueprint-act-indicator');
+      audio.click();
+    });
+    list.appendChild(btn);
+  });
+  updateActTabIndicator('blueprint-act-list', 'blueprint-act-indicator');
+}
+
+function renderBlueprintsBody() {
+  const body = $('blueprints-body');
+  if (!body) return;
+  const visible = state.blueprintActFilter === 'all'
+    ? state.blueprints
+    : state.blueprints.filter((bp) => bp.act === state.blueprintActFilter);
+
+  const totalProjects = state.blueprints.reduce((sum, bp) => sum + ((bp.projects || []).length), 0);
+  $('drawer-blueprints-sub').textContent = `${totalProjects} hands-on projects across Acts I-V · 20-45 min each`;
+
+  body.innerHTML = '';
+  visible.forEach((bp) => {
+    const sec = document.createElement('section');
+    const unlocked = !!state.completed[bp.unlockMissionId];
+    const banner = document.createElement('div');
+    banner.className = 'bp-congrats' + (unlocked ? ' unlocked' : '');
+    banner.innerHTML =
+      `<div class="bp-congrats-title">${escapeHtml(bp.actTitle)}${unlocked ? ' · Act Complete' : ''}</div>` +
+      `<p class="bp-congrats-copy">${formatInlineCode(bp.kenjiCongrats || '', false)}</p>`;
+    sec.appendChild(banner);
+
+    const grid = document.createElement('div');
+    grid.className = 'bp-grid';
+    grid.style.marginTop = '12px';
+
+    (bp.projects || []).forEach((proj) => {
+      const diffCls = 'diff-' + String(proj.difficulty || 'warmup').toLowerCase();
+      const card = document.createElement('article');
+      card.className = 'bp-card';
+      card.dataset.blueprintId = proj.id;
+
+      const stepsHtml = (proj.steps || []).map((st) => `<li>${formatInlineCode(st, false)}</li>`).join('');
+      card.innerHTML =
+        `<div class="bp-card-head">` +
+          `<h3 class="bp-card-title">${escapeHtml(proj.title)}</h3>` +
+          `<div class="bp-badges">` +
+            `<span class="bp-badge ${diffCls}">${escapeHtml(proj.difficulty)}</span>` +
+            `<span class="bp-badge">${proj.minutes} min</span>` +
+            `<span class="bp-badge">${escapeHtml(proj.starterDir)}</span>` +
+          `</div>` +
+        `</div>` +
+        `<p class="bp-pitch">${formatInlineCode(proj.pitch || '', false)}</p>` +
+        `<ol class="bp-steps">${stepsHtml}</ol>` +
+        `<div class="bp-cmd-row">` +
+          `<code class="bp-cmd">${escapeHtml(proj.verifyCmd || '')}</code>` +
+          `<button type="button" class="mini-btn" data-copy-cmd="${escapeHtml(proj.verifyCmd || '')}">Copy Cmd</button>` +
+        `</div>`;
+      grid.appendChild(card);
+    });
+
+    sec.appendChild(grid);
+    body.appendChild(sec);
+  });
+
+  body.querySelectorAll('[data-copy-cmd]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      copyTextWithFeedback(btn.dataset.copyCmd || '', btn);
+      audio.click();
+    });
   });
 }
 
@@ -1339,10 +1631,17 @@ function syncAudioButton() {
 
 function initEvents() {
   $('btn-mission-map').addEventListener('click', () => openDrawer('missions'));
+  $('btn-open-blueprints-from-map').addEventListener('click', () => openBlueprintsDrawer('all'));
+  $('btn-back-to-map').addEventListener('click', () => openDrawer('missions'));
+  $('btn-act-toast-open').addEventListener('click', () => openBlueprintsDrawer(state.toastAct || 1));
+  $('btn-act-toast-dismiss').addEventListener('click', () => {
+    hideActCompleteToast();
+    audio.click();
+  });
   $('btn-manual').addEventListener('click', () => openDrawer('manual'));
   $('btn-server-source').addEventListener('click', () => openDrawer('server'));
   $('btn-source-dive').addEventListener('click', () => openDrawer('dive'));
-  $('btn-launch-raylib').addEventListener('click', launchNativeRaylib);
+  $('btn-launch-raylib').addEventListener('click', handleTopbarCtaClick);
   $('drawer-backdrop').addEventListener('click', closeDrawers);
   document.querySelectorAll('[data-close-drawer]').forEach((b) => b.addEventListener('click', closeDrawers));
 
@@ -1619,6 +1918,7 @@ async function boot() {
     const resp = await fetch('/api/missions');
     const payload = await resp.json();
     state.missions = payload.missions || [];
+    state.blueprints = payload.blueprints || [];
     if (state.missions.length === 0) {
       setStatus('err', 'No missions returned by server');
       return;

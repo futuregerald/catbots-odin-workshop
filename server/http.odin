@@ -75,13 +75,19 @@ Source_Whitelist_Entry :: struct {
 }
 
 @(rodata)
-SERVER_SOURCE_WHITELIST := [6]Source_Whitelist_Entry{
+SERVER_SOURCE_WHITELIST := [12]Source_Whitelist_Entry{
 	{name = "main.odin", title = "Server Entry & Worker Pool", concept_tag = "core:net · core:thread · Tracking_Allocator"},
 	{name = "http.odin", title = "Hardened HTTP/1.1 & Static Guard", concept_tag = "virtual.Arena · O_NOFOLLOW · Loopback CSRF"},
 	{name = "runner.odin", title = "Two-Phase Odin Sandbox & Reaper", concept_tag = "POSIX pgid · poll · Non-Blocking Pipes"},
-	{name = "missions.odin", title = "12-Mission Catalog & Harnesses", concept_tag = "@(fini) · Type_Info Reflection · Mock Raylib"},
+	{name = "missions.odin", title = "Mission Registry & Mock Raylib", concept_tag = "@(init) · Sandbox Dispatch · Mock Raylib"},
+	{name = "missions_act1_2.odin", title = "Acts I–II Catalog & Harnesses (M1–M12)", concept_tag = "@(fini) · Type_Info Reflection · Platformer"},
+	{name = "missions_act3_td.odin", title = "Act III Tower Defense Catalog (M13–M17)", concept_tag = "BFS Flow-Field · Aseprite JSON · OOM Injection"},
+	{name = "missions_act4_concurrency.odin", title = "Act IV Concurrency Catalog (M18–M22)", concept_tag = "sync.guard · chan · thread.Pool · CAS · Lock Ordering"},
+	{name = "missions_act5_rest.odin", title = "Act V REST API Catalog (M23–M27)", concept_tag = "HTTP Smuggling · Arena · JSON · HMAC · :0 Ops"},
+	{name = "blueprints.odin", title = "5-Act Build-It-Yourself Blueprints", concept_tag = "15 Guided Projects · Acts I–V"},
 	{name = "telemetry.odin", title = "Diagnostics & Quirk Reactions", concept_tag = "encoding/json · Nonced Events"},
-	{name = "server_test.odin", title = "Full Verification & Leak Suite", concept_tag = "@(test) · 0 Leaks · All 12 Missions"},
+	{name = "telemetry_act3_5.odin", title = "Acts III–V Evaluators & Dares", concept_tag = "TD / Concurrency / REST Quirk Reactions"},
+	{name = "server_test.odin", title = "Full Verification & Leak Suite", concept_tag = "@(test) · 0 Leaks · All Missions"},
 }
 
 is_allowed_loopback_host :: proc(host: string, port: int) -> bool {
@@ -736,6 +742,26 @@ route_http_request :: proc(sock: net.TCP_Socket, req: Http_Request, state: ^Serv
 			dry_run = true
 		}
 		result := build_or_launch_raylib(&state.runner, launch_req, dry_run, alloc)
+		status_code := 200 if result.ok else 400
+		status_text := "OK" if result.ok else "Bad Request"
+		write_json_response(sock, status_code, status_text, result)
+		return
+
+	case req.method == "POST" && req.path == "/api/launch-tower-defense":
+		launch_td := Launch_TD_Request{
+			start_gold  = 120,
+			wave_speed  = 1.0,
+			tower_range = 140.0,
+		}
+		if err := json.unmarshal(req.body, &launch_td, allocator = alloc); err != nil {
+			write_json_error(sock, 400, "Bad Request", "Invalid JSON body")
+			return
+		}
+		dry_run := false
+		if dry_val, ok_dry := query_param(req.query, "dryRun"); ok_dry && dry_val == "1" {
+			dry_run = true
+		}
+		result := build_or_launch_tower_defense(&state.runner, launch_td, dry_run, alloc)
 		status_code := 200 if result.ok else 400
 		status_text := "OK" if result.ok else "Bad Request"
 		write_json_response(sock, status_code, status_text, result)

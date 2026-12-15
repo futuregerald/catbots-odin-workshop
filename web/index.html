@@ -60,7 +60,7 @@
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M3 3h10v7H3V3zM6 13h4M8 10v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span>Launch Raylib</span>
+        <span id="launch-cta-label">Launch Raylib</span>
       </button>
 
       <button type="button" class="top-btn icon-only" id="btn-audio" aria-label="Toggle workshop sound" aria-pressed="false" title="Toggle workshop sound">
@@ -320,19 +320,60 @@
 
   <div class="drawer-backdrop" id="drawer-backdrop" aria-hidden="true"></div>
 
+  <!-- Act Complete Celebration Banner (fixed overlay -> CLS = 0) -->
+  <div class="act-complete-toast" id="act-complete-toast" role="status" aria-live="polite" aria-hidden="true">
+    <div class="act-toast-body">
+      <div class="act-toast-kicker" id="act-toast-kicker">ACT COMPLETE</div>
+      <p class="act-toast-msg" id="act-toast-msg"></p>
+    </div>
+    <div class="act-toast-actions">
+      <button type="button" class="mini-btn on" id="btn-act-toast-open">Open Blueprints</button>
+      <button type="button" class="mini-btn" id="btn-act-toast-dismiss">Dismiss</button>
+    </div>
+  </div>
+
   <!-- Mission Map Drawer (M) -->
   <aside class="drawer" id="drawer-missions" role="dialog" aria-modal="true" aria-labelledby="drawer-missions-title" aria-hidden="true">
     <div class="drawer-head">
       <div class="drawer-title-group">
         <h2 class="drawer-title" id="drawer-missions-title">Workshop Mission Map</h2>
-        <span class="drawer-sub" id="drawer-missions-sub">12 bite-sized missions · 8-15 min each · Auto-saved locally</span>
+        <span class="drawer-sub" id="drawer-missions-sub">27 bite-sized missions across 5 Acts · Auto-saved locally</span>
       </div>
-      <button type="button" class="drawer-close" data-close-drawer>
-        <span>Close</span>
-        <span class="kbd-tag">Esc</span>
-      </button>
+      <div class="drawer-head-actions">
+        <button type="button" class="mini-btn" id="btn-open-blueprints-from-map">Build It Yourself (15)</button>
+        <button type="button" class="drawer-close" data-close-drawer>
+          <span>Close</span>
+          <span class="kbd-tag">Esc</span>
+        </button>
+      </div>
+    </div>
+    <div class="act-tab-bar" id="mission-act-tabs" role="tablist" aria-label="Filter missions by Act">
+      <div class="act-tab-indicator" id="mission-act-indicator"></div>
+      <div class="act-tab-list" id="mission-act-list"></div>
     </div>
     <div class="drawer-body" id="mission-map-body"></div>
+  </aside>
+
+  <!-- End-of-Act "Build It Yourself" Blueprints Drawer -->
+  <aside class="drawer" id="drawer-blueprints" role="dialog" aria-modal="true" aria-labelledby="drawer-blueprints-title" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="drawer-title-group">
+        <h2 class="drawer-title" id="drawer-blueprints-title">Build It Yourself · Act Blueprints</h2>
+        <span class="drawer-sub" id="drawer-blueprints-sub">15 hands-on projects across Acts I-V · 20-45 min each</span>
+      </div>
+      <div class="drawer-head-actions">
+        <button type="button" class="mini-btn" id="btn-back-to-map">Mission Map</button>
+        <button type="button" class="drawer-close" data-close-drawer>
+          <span>Close</span>
+          <span class="kbd-tag">Esc</span>
+        </button>
+      </div>
+    </div>
+    <div class="act-tab-bar" id="blueprint-act-tabs" role="tablist" aria-label="Select Act Blueprints">
+      <div class="act-tab-indicator" id="blueprint-act-indicator"></div>
+      <div class="act-tab-list" id="blueprint-act-list"></div>
+    </div>
+    <div class="drawer-body" id="blueprints-body"></div>
   </aside>
 
   <!-- Server Odin Code Drawer (S) -->
@@ -393,7 +434,7 @@
           autocomplete="off"
           spellcheck="false"
         />
-        <span class="manual-count" id="manual-count">48 terms</span>
+        <span class="manual-count" id="manual-count">66 terms</span>
       </div>
       <div class="manual-cats" id="manual-cats" role="tablist" aria-label="Field Manual categories">
         <div class="manual-cat-indicator" id="manual-cat-indicator"></div>
