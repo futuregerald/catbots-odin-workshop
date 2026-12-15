@@ -42,6 +42,28 @@ Api_Error_Envelope :: struct {
 }
 
 @(private = "file")
+is_valid_header_name :: proc(name: string) -> bool {
+	if len(name) == 0 {
+		return false
+	}
+	for i in 0 ..< len(name) {
+		ch := name[i]
+		is_alpha := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+		is_digit := (ch >= '0' && ch <= '9')
+		if is_alpha || is_digit {
+			continue
+		}
+		switch ch {
+		case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+			continue
+		case:
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
 parse_strict_non_negative_int :: proc(s: string) -> (val: int, ok: bool) {
 	if len(s) == 0 {
 		return 0, false
@@ -61,6 +83,10 @@ parse_strict_non_negative_int :: proc(s: string) -> (val: int, ok: bool) {
 @(private = "file")
 inspect_framing_headers :: proc(header_text: string) -> (content_length: int, status: Http_Parse_Status) {
 	first_crlf := strings.index(header_text, "\r\n")
+	req_line := header_text if first_crlf < 0 else header_text[:first_crlf]
+	if strings.index_any(req_line, "\r\n") >= 0 {
+		return 0, .Bad_Request
+	}
 	if first_crlf < 0 {
 		return 0, .OK
 	}
@@ -73,11 +99,18 @@ inspect_framing_headers :: proc(header_text: string) -> (content_length: int, st
 		if len(line) == 0 {
 			continue
 		}
+		if strings.index_any(line, "\r\n") >= 0 {
+			return 0, .Bad_Request
+		}
 		colon := strings.index_byte(line, ':')
 		if colon <= 0 {
 			return 0, .Bad_Request
 		}
-		key := strings.to_lower(strings.trim_space(line[:colon]), context.temp_allocator)
+		raw_key := line[:colon]
+		if !is_valid_header_name(raw_key) {
+			return 0, .Bad_Request
+		}
+		key := strings.to_lower(raw_key, context.temp_allocator)
 		val := strings.trim_space(line[colon + 1:])
 		if key == "transfer-encoding" {
 			return 0, .Transfer_Encoding_Rejected
@@ -117,6 +150,9 @@ parse_http_request :: proc(raw: []byte, alloc: mem.Allocator) -> (req: Http_Requ
 
 	first_crlf := strings.index(header_text, "\r\n")
 	req_line := header_text if first_crlf < 0 else header_text[:first_crlf]
+	if strings.index_any(req_line, "\r\n") >= 0 {
+		return req, .Bad_Request
+	}
 	parts := strings.split(req_line, " ", context.temp_allocator)
 	if len(parts) != 3 {
 		return req, .Bad_Request
@@ -135,6 +171,12 @@ parse_http_request :: proc(raw: []byte, alloc: mem.Allocator) -> (req: Http_Requ
 		req.path = req.target
 	}
 
+	has_host := false
+	has_origin := false
+	has_sec_fetch_site := false
+	has_content_type := false
+	has_x_signature := false
+	has_x_client_id := false
 	has_cl := false
 	content_length := 0
 	if first_crlf >= 0 {
@@ -146,25 +188,54 @@ parse_http_request :: proc(raw: []byte, alloc: mem.Allocator) -> (req: Http_Requ
 			if len(line) == 0 {
 				continue
 			}
+			if strings.index_any(line, "\r\n") >= 0 {
+				return req, .Bad_Request
+			}
 			colon := strings.index_byte(line, ':')
 			if colon <= 0 {
 				return req, .Bad_Request
 			}
-			key := strings.to_lower(strings.trim_space(line[:colon]), context.temp_allocator)
+			raw_key := line[:colon]
+			if !is_valid_header_name(raw_key) {
+				return req, .Bad_Request
+			}
+			key := strings.to_lower(raw_key, context.temp_allocator)
 			val := strings.trim_space(line[colon + 1:])
 			switch key {
 			case "host":
-				if len(req.host) > 0 {
+				if has_host {
 					return req, .Bad_Request
 				}
+				has_host = true
 				req.host = strings.clone(val, alloc)
+			case "origin":
+				if has_origin {
+					return req, .Bad_Request
+				}
+				has_origin = true
 			case "content-type":
+				if has_content_type {
+					return req, .Bad_Request
+				}
+				has_content_type = true
 				req.content_type = strings.clone(val, alloc)
 			case "sec-fetch-site":
+				if has_sec_fetch_site {
+					return req, .Bad_Request
+				}
+				has_sec_fetch_site = true
 				req.sec_fetch_site = strings.clone(strings.to_lower(val, context.temp_allocator), alloc)
 			case "x-signature":
+				if has_x_signature {
+					return req, .Bad_Request
+				}
+				has_x_signature = true
 				req.x_signature = strings.clone(val, alloc)
 			case "x-client-id":
+				if has_x_client_id {
+					return req, .Bad_Request
+				}
+				has_x_client_id = true
 				req.x_client_id = strings.clone(val, alloc)
 			case "transfer-encoding":
 				return req, .Transfer_Encoding_Rejected
@@ -183,6 +254,10 @@ parse_http_request :: proc(raw: []byte, alloc: mem.Allocator) -> (req: Http_Requ
 				content_length = parsed_len
 			}
 		}
+	}
+
+	if req.version == "HTTP/1.1" && (!has_host || len(req.host) == 0) {
+		return req, .Bad_Request
 	}
 
 	if has_cl {
@@ -255,16 +330,21 @@ read_http_request_bounded :: proc(
 }
 
 @(private = "file")
-send_all_tcp :: proc(sock: net.TCP_Socket, data: []byte) {
-	_ = net.set_option(sock, .Send_Timeout, WRITE_TIMEOUT)
+send_all_tcp :: proc(sock: net.TCP_Socket, data: []byte, start: time.Tick, timeout: time.Duration) -> bool {
 	offset := 0
 	for offset < len(data) {
+		elapsed := time.tick_since(start)
+		if elapsed >= timeout {
+			return false
+		}
+		_ = net.set_option(sock, .Send_Timeout, timeout - elapsed)
 		n, err := net.send_tcp(sock, data[offset:])
 		if n <= 0 || err != nil {
-			return
+			return false
 		}
 		offset += n
 	}
+	return true
 }
 
 write_http_response :: proc(
@@ -275,7 +355,9 @@ write_http_response :: proc(
 	req_id: string,
 	extra_headers: string,
 	body: []byte,
+	timeout := WRITE_TIMEOUT,
 ) {
+	start := time.tick_now()
 	header := fmt.tprintf(
 		"HTTP/1.1 %d %s\r\n" +
 		"Content-Type: %s\r\n" +
@@ -294,9 +376,11 @@ write_http_response :: proc(
 		req_id,
 		extra_headers,
 	)
-	send_all_tcp(sock, transmute([]byte)header)
+	if !send_all_tcp(sock, transmute([]byte)header, start, timeout) {
+		return
+	}
 	if len(body) > 0 {
-		send_all_tcp(sock, body)
+		_ = send_all_tcp(sock, body, start, timeout)
 	}
 }
 
@@ -307,14 +391,15 @@ write_json_response :: proc(
 	req_id: string,
 	extra_headers: string,
 	payload: any,
+	timeout := WRITE_TIMEOUT,
 ) {
 	raw, err := json.marshal(payload, {}, context.temp_allocator)
 	if err != nil {
 		fallback := `{"ok":false,"code":"internal_error","message":"JSON encoding failed"}`
-		write_http_response(sock, 500, "Internal Server Error", "application/json; charset=utf-8", req_id, "", transmute([]byte)fallback)
+		write_http_response(sock, 500, "Internal Server Error", "application/json; charset=utf-8", req_id, "", transmute([]byte)fallback, timeout)
 		return
 	}
-	write_http_response(sock, status_code, status_text, "application/json; charset=utf-8", req_id, extra_headers, raw)
+	write_http_response(sock, status_code, status_text, "application/json; charset=utf-8", req_id, extra_headers, raw, timeout)
 }
 
 write_json_error :: proc(
@@ -325,6 +410,7 @@ write_json_error :: proc(
 	code: string,
 	message: string,
 	extra_headers := "",
+	timeout := WRITE_TIMEOUT,
 ) {
 	write_json_response(
 		sock,
@@ -333,5 +419,6 @@ write_json_error :: proc(
 		req_id,
 		extra_headers,
 		Api_Error_Envelope{ok = false, code = code, message = message},
+		timeout,
 	)
 }

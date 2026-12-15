@@ -125,8 +125,8 @@ export function applyAct3Result(stage, missionId, res, t, hasAnim) {
 
     case 'm14-aseprite-towers': {
       const s = a3.m14;
-      s.frameMs = t.frameMs || 110;
-      s.towerRange = t.towerRange || 140;
+      s.frameMs = t.frameMs ?? 110;
+      s.towerRange = t.towerRange ?? 140;
       s.targetIdx = t.targetIdx ?? 0;
       s.hyper = hasAnim('hyper_anim');
       s.sniper = hasAnim('sniper_globe');
@@ -151,7 +151,7 @@ export function applyAct3Result(stage, missionId, res, t, hasAnim) {
       const s = a3.m15;
       s.abaHijacked = hasAnim('aba_missile_hijack') || !!t.abaHijacked;
       s.nukeBench = hasAnim('nuke_bench');
-      s.splashRadius = t.splashRadius || 48;
+      s.splashRadius = t.splashRadius ?? 48;
       s.splashHits = t.splashHits ?? 0;
       s.sparkCount = t.sparkCount ?? 0;
       s.passed = !!res.passed;
@@ -176,8 +176,8 @@ export function applyAct3Result(stage, missionId, res, t, hasAnim) {
     case 'm16-economy-upgrades': {
       const s = a3.m16;
       s.goldLeft = t.goldLeft ?? 120;
-      s.towerTier = max(1, min(3, t.towerTier || 1));
-      s.speedMult = t.speedMult || 1.0;
+      s.towerTier = max(1, min(3, t.towerTier ?? 1));
+      s.speedMult = t.speedMult ?? 1.0;
       s.infiniteGold = hasAnim('infinite_gold_glitch');
       s.ludicrous = hasAnim('ludicrous_speed');
       s.passed = !!res.passed;
@@ -192,6 +192,7 @@ export function applyAct3Result(stage, missionId, res, t, hasAnim) {
             vx: (random() - 0.3) * 240,
             vy: -90 - random() * 160,
             rot: random() * TAU,
+            life: 3.5,
           });
         }
       } else if (s.ludicrous) {
@@ -352,12 +353,13 @@ function drawM13(stage, nowS, dt) {
   e.fillText('OUT', gx + M13_EXIT.x * cell + cell / 2, gy + M13_EXIT.y * cell + cell / 2);
 
   // Animated clockwork_creep pixel sprites marching along BFS path
-  const timeMs = stage.reducedMotion ? 0 : nowS * 1000;
+  const animT = stage.reducedMotion ? 0 : nowS;
+  const timeMs = animT * 1000;
   for (let i = 0; i < 3; i++) {
     let cx, cy;
     let tag = 'walk';
     if (s.blocked) {
-      const prog = ((nowS * 0.65 + i * 0.32) % 1);
+      const prog = ((animT * 0.65 + i * 0.32) % 1);
       const bounce = prog < 0.7 ? prog / 0.7 : 1 - (prog - 0.7) / 0.3;
       const col = 0.5 + bounce * 3.8;
       cx = gx + col * cell;
@@ -369,12 +371,12 @@ function drawM13(stage, nowS, dt) {
         e.fillText('?', cx, cy - cell * 0.58);
       }
     } else if (s.turbo) {
-      const p = ((nowS * 1.45 + i * 0.33) % 1);
+      const p = ((animT * 1.45 + i * 0.33) % 1);
       cx = gx + (0.5 + p * 11) * cell;
       cy = gy + (3.5 + sin(p * TAU) * 1.1) * cell;
       stage._line(cx - 26, cy, cx - 4, cy, P.tungsten, 2.4);
     } else {
-      const p = ((nowS * 0.22 + i * 0.33) % 1) * (M13_CARDINAL_PATH.length - 1);
+      const p = ((animT * 0.22 + i * 0.33) % 1) * (M13_CARDINAL_PATH.length - 1);
       const idx = floor(p);
       const frac = p - idx;
       const a = M13_CARDINAL_PATH[idx];
@@ -437,7 +439,8 @@ function drawM14(stage, nowS, dt) {
   stage._box(tx - 34 * sc, ty - 34 * sc, 68 * sc, 68 * sc, 10, P.walnut, stage.activeToyId === 'tower_table' ? P.tungsten : P.brass, 2);
   if (s.hyper) {
     for (let k = 1; k <= 3; k++) {
-      drawAsepriteTag(e, 'brass_towers', 'cannon_fire', timeMs - k * 55, tx + sin(nowS * 28 + k) * 6, ty, 1.7 * sc, { center: true, alpha: 0.28 });
+      const jitterX = stage.reducedMotion ? 0 : sin(nowS * 28 + k) * 6;
+      drawAsepriteTag(e, 'brass_towers', 'cannon_fire', timeMs - k * 55, tx + jitterX, ty, 1.7 * sc, { center: true, alpha: 0.28 });
     }
   }
   drawAsepriteTag(e, 'brass_towers', s.passed ? 'tesla_fire' : 'cannon_fire', timeMs, tx, ty, 1.75 * sc, { center: true });
@@ -524,7 +527,7 @@ function drawM15(stage, nowS, dt) {
 
   const s = stage.act3.m15;
   if (s.speechT > 0) s.speechT = max(0, s.speechT - dt);
-  s.shotT = (s.shotT + dt * 0.65) % 1;
+  if (!stage.reducedMotion) s.shotT = (s.shotT + dt * 0.65) % 1;
   const e = stage.ctx;
   const timeMs = stage.reducedMotion ? 0 : nowS * 1000;
 
@@ -680,14 +683,15 @@ function drawM16(stage, nowS, dt) {
 
   // Upgrade evolution turret sprite on center tile
   const tierTag = s.towerTier >= 3 ? 'frost_fire' : s.towerTier === 2 ? 'tesla_fire' : 'cannon_fire';
-  const tierLabel = s.towerTier >= 3 ? 'Mk3 OVERCLOCK' : s.towerTier === 2 ? 'Mk2 MK2' : 'Mk1 BASE';
+  const tierLabel = s.towerTier >= 3 ? 'Mk3 OVERCLOCK' : s.towerTier === 2 ? 'Mk2 TESLA' : 'Mk1 BASE';
   const turretCx = gx + (s.hoverTile.c + 0.5) * tile;
   const turretCy = gy + (s.hoverTile.r + 0.5) * tile;
   drawAsepriteTag(e, 'brass_towers', tierTag, timeMs, turretCx, turretCy, (tile * 0.96) / 32, { center: true });
 
   // Ludicrous speed creeps zipping across bottom of grid
   if (s.ludicrous) {
-    const zx = gx + ((nowS * 420) % (cols * tile));
+    const animT = stage.reducedMotion ? 0 : nowS;
+    const zx = gx + ((animT * 420) % (cols * tile));
     stage._line(gx + 4, gy + rows * tile - 10, zx, gy + rows * tile - 10, P.tungsten, 3.2);
     drawAsepriteTag(e, 'clockwork_creep', 'walk', timeMs, zx, gy + rows * tile - 10, 0.9 * sc, { center: true });
   }
@@ -705,14 +709,20 @@ function drawM16(stage, nowS, dt) {
   e.fillText(`${s.speedMult.toFixed(1)}x`, lx, ly + 33 * sc);
 
   // Coin cascade animation on infinite_gold_glitch
+  if (!stage.reducedMotion) {
+    s.coins = s.coins.filter((cn) => {
+      cn.x += cn.vx * dt;
+      cn.y += cn.vy * dt;
+      cn.vy += 320 * dt;
+      cn.life = (cn.life ?? 3.5) - dt;
+      if (cn.y > floorY) {
+        cn.y = floorY;
+        cn.vy *= -0.55;
+      }
+      return cn.x > -20 && cn.x < stage.w + 20 && cn.life > 0;
+    });
+  }
   s.coins.forEach((cn) => {
-    cn.x += cn.vx * dt;
-    cn.y += cn.vy * dt;
-    cn.vy += 320 * dt;
-    if (cn.y > floorY) {
-      cn.y = floorY;
-      cn.vy *= -0.55;
-    }
     stage._circ(cn.x, cn.y, 5.5 * sc, P.tungsten, P.outline, 1.3);
   });
 
@@ -757,7 +767,7 @@ function drawM17(stage, nowS, dt) {
     { name: 'BFS Table', ok: s.testsPassed >= 1 },
     { name: 'Fixed dt', ok: s.testsPassed >= 2 },
     { name: '0-Leak Reset', ok: !s.leakAlarm && s.testsPassed >= 3 },
-    { name: 'OOM Fault', ok: s.oomHandled && s.testsPassed >= 4 },
+    { name: 'OOM Fault', ok: s.oomHandled },
   ];
   const lampW = (bw - 44) / 4;
   tests.forEach((tst, i) => {

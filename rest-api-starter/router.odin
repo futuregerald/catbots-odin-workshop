@@ -101,15 +101,43 @@ parse_and_validate_score :: proc(body: []byte, alloc: mem.Allocator) -> (input: 
 	return input, nil
 }
 
+@(private = "file")
+sanitize_for_log :: proc(s: string, alloc: mem.Allocator) -> string {
+	sb := strings.builder_make(0, len(s), alloc)
+	i := 0
+	for i < len(s) {
+		ch := s[i]
+		if ch == 0x1b && i + 1 < len(s) && s[i + 1] == '[' {
+			i += 2
+			for i < len(s) && (s[i] < 0x40 || s[i] > 0x7e) {
+				i += 1
+			}
+			if i < len(s) {
+				i += 1
+			}
+			continue
+		}
+		if ch < 0x20 || ch == 0x7f {
+			strings.write_byte(&sb, '?')
+		} else {
+			strings.write_byte(&sb, ch)
+		}
+		i += 1
+	}
+	return strings.to_string(sb)
+}
+
 route_api_request :: proc(
 	sock: net.TCP_Socket,
 	req: Http_Request,
 	req_id: string,
+	peer_ip: string,
 	state: ^Api_Server,
 	req_alloc: mem.Allocator,
 ) {
 	_ = sync.atomic_add(&state.metrics.requests_total, 1)
-	log.debugf("[%s] %s %s", req_id, req.method, req.target)
+	safe_target := sanitize_for_log(req.target, context.temp_allocator)
+	log.debugf("[%s] %s %s", req_id, req.method, safe_target)
 
 	switch {
 	case req.method == "GET" && req.path == "/healthz":
@@ -176,7 +204,7 @@ route_api_request :: proc(
 			return
 		}
 
-		client_key := req.x_client_id if len(req.x_client_id) > 0 else "default"
+		client_key := peer_ip if len(peer_ip) > 0 else "unknown"
 		allowed, retry_sec := rate_limiter_allow(&state.limiter, client_key)
 		if !allowed {
 			_ = sync.atomic_add(&state.metrics.rate_limited_total, 1)

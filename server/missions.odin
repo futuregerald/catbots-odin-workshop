@@ -121,22 +121,159 @@ build_missions_payload :: proc(alloc: mem.Allocator) -> Missions_Payload {
 	}
 }
 
+@(private = "file")
+segment_starts_with_import :: proc(seg: string) -> bool {
+	s := strings.trim_left_space(seg)
+	for strings.has_prefix(s, "/*") {
+		end_idx := strings.index(s[2:], "*/")
+		if end_idx < 0 {
+			return false
+		}
+		s = strings.trim_left_space(s[2 + end_idx + 2:])
+	}
+	if !strings.has_prefix(s, "import") {
+		return false
+	}
+	if len(s) == len("import") {
+		return false
+	}
+	next_ch := s[len("import")]
+	return next_ch == ' ' || next_ch == '\t' || next_ch == '"' || next_ch == '`'
+}
+
+@(private = "file")
+rewrite_import_segment :: proc(seg: string, alloc: mem.Allocator) -> string {
+	if !segment_starts_with_import(seg) {
+		return seg
+	}
+	cur := seg
+	if strings.contains(cur, `"vendor:raylib"`) {
+		cur, _ = strings.replace_all(cur, `"vendor:raylib"`, `"./mock_rl"`, alloc)
+	}
+	if strings.contains(cur, "`vendor:raylib`") {
+		cur, _ = strings.replace_all(cur, "`vendor:raylib`", `"./mock_rl"`, alloc)
+	}
+	return cur
+}
+
 rewrite_raylib_import_for_sandbox :: proc(code: string, alloc: mem.Allocator) -> string {
 	sb := strings.builder_make(alloc)
 	first := true
+	in_block_comment := false
 	rest := code
 	for line in strings.split_lines_iterator(&rest) {
 		if !first {
 			strings.write_byte(&sb, '\n')
 		}
 		first = false
-		trimmed := strings.trim_space(line)
-		if strings.has_prefix(trimmed, "import ") && strings.contains(line, `"vendor:raylib"`) {
-			replaced, _ := strings.replace_all(line, `"vendor:raylib"`, `"./mock_rl"`, context.temp_allocator)
-			strings.write_string(&sb, replaced)
-		} else {
-			strings.write_string(&sb, line)
+
+		cur_line := line
+		if in_block_comment {
+			end_idx := strings.index(cur_line, "*/")
+			if end_idx < 0 {
+				strings.write_string(&sb, cur_line)
+				continue
+			}
+			strings.write_string(&sb, cur_line[:end_idx + 2])
+			in_block_comment = false
+			cur_line = cur_line[end_idx + 2:]
+			if len(cur_line) == 0 {
+				continue
+			}
 		}
+
+		in_dquote := false
+		in_bquote := false
+		comment_start := len(cur_line)
+		i := 0
+		for i < len(cur_line) {
+			ch := cur_line[i]
+			if in_dquote {
+				if ch == '\\' && i + 1 < len(cur_line) {
+					i += 2
+					continue
+				}
+				if ch == '"' {
+					in_dquote = false
+				}
+				i += 1
+				continue
+			}
+			if in_bquote {
+				if ch == '`' {
+					in_bquote = false
+				}
+				i += 1
+				continue
+			}
+			if ch == '"' {
+				in_dquote = true
+				i += 1
+				continue
+			}
+			if ch == '`' {
+				in_bquote = true
+				i += 1
+				continue
+			}
+			if ch == '/' && i + 1 < len(cur_line) && cur_line[i + 1] == '/' {
+				comment_start = i
+				break
+			}
+			if ch == '/' && i + 1 < len(cur_line) && cur_line[i + 1] == '*' {
+				close_idx := strings.index(cur_line[i + 2:], "*/")
+				if close_idx < 0 {
+					comment_start = i
+					in_block_comment = true
+					break
+				}
+				i = i + 2 + close_idx + 2
+				continue
+			}
+			i += 1
+		}
+
+		code_part := cur_line[:comment_start]
+		tail_part := cur_line[comment_start:]
+
+		seg_start := 0
+		in_dq := false
+		in_bq := false
+		j := 0
+		for j < len(code_part) {
+			ch := code_part[j]
+			if in_dq {
+				if ch == '\\' && j + 1 < len(code_part) {
+					j += 2
+					continue
+				}
+				if ch == '"' {
+					in_dq = false
+				}
+				j += 1
+				continue
+			}
+			if in_bq {
+				if ch == '`' {
+					in_bq = false
+				}
+				j += 1
+				continue
+			}
+			if ch == '"' {
+				in_dq = true
+			} else if ch == '`' {
+				in_bq = true
+			} else if ch == ';' {
+				seg := code_part[seg_start:j]
+				strings.write_string(&sb, rewrite_import_segment(seg, context.temp_allocator))
+				strings.write_byte(&sb, ';')
+				seg_start = j + 1
+			}
+			j += 1
+		}
+		strings.write_string(&sb, rewrite_import_segment(code_part[seg_start:], context.temp_allocator))
+		strings.write_string(&sb, tail_part)
 	}
 	if strings.has_suffix(code, "\n") {
 		strings.write_byte(&sb, '\n')

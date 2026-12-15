@@ -150,7 +150,7 @@ accept_loop_proc :: proc(t: ^thread.Thread) {
 		}
 		_ = set_fd_cloexec(posix.FD(client))
 		if !queue_push(&state.queue, client) {
-			write_json_error(client, 503, "Service Unavailable", "Workshop worker pool busy")
+			write_json_error(client, 503, "Service Unavailable", "Workshop worker pool busy", 200 * time.Millisecond)
 			net.close(client)
 		}
 	}
@@ -255,13 +255,12 @@ stop_server :: proc(state: ^Server_State) {
 	alloc := state.heap_alloc
 
 	sync.atomic_store(&state.stopping, true)
-	net.close(state.listen_sock)
-
 	if state.accept_thr != nil {
 		thread.join(state.accept_thr)
 		thread.destroy(state.accept_thr)
 		state.accept_thr = nil
 	}
+	net.close(state.listen_sock)
 
 	queue_close(&state.queue)
 	for i in 0 ..< WORKER_POOL_SIZE {

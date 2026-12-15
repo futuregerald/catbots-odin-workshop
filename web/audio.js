@@ -248,32 +248,62 @@ export class BrassAudio {
     switch (anim) {
       case 'lamp_bonk':
       case 'megaphone_blast':
+      case 'sniper_globe':
+      case 'nuke_bench':
+      case 'csrf_blocked':
+      case 'cheat_score_422':
         this.clang();
         break;
       case 'lead_brick':
       case 'desk_squash':
+      case 'path_blocked':
+      case 'tube_stall':
+      case 'pool_zero_stall':
+      case 'payload_overflow':
+      case 'metrics_flatline':
         this.thud();
         break;
       case 'steam_overdrive':
+      case 'ludicrous_speed':
+      case 'pool_overdrive':
+      case 'queue_backpressure':
+      case 'rate_limit_burst':
         this.steam();
         break;
       case 'photocopy_trap':
       case 'ghost_coins':
+      case 'turbo_path':
+      case 'hyper_anim':
+      case 'tiny_buffer_burst':
         this.whir();
         break;
       case 'cubby_frost':
+      case 'deadlock_freeze':
         this.frost();
         break;
       case 'cubby_overflow':
       case 'coin_pass':
       case 'coin_shower':
       case 'supercharged_cat':
+      case 'infinite_gold_glitch':
         this.coin();
         break;
       case 'leak_tubes':
       case 'bad_free_spark':
       case 'aba_hijack':
       case 'spark_pop':
+      case 'aba_missile_hijack':
+      case 'leak_alarm':
+      case 'oom_crash':
+      case 'data_race_corrupt':
+      case 'forgotten_join':
+      case 'cas_starvation_storm':
+      case 'hard_kill_leak':
+      case 'smuggling_alert':
+      case 'arena_leak_flood':
+      case 'malformed_json_jam':
+      case 'timing_leak_warn':
+      case 'drain_502_hazard':
         this.buzz();
         break;
       default:

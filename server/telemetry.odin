@@ -89,6 +89,7 @@ Telemetry_Data :: struct {
 	splash_hits:       int     `json:"splashHits"`,
 	splash_radius:     f64     `json:"splashRadius"`,
 	aba_hijacked:      bool    `json:"abaHijacked"`,
+	start_gold:        int     `json:"startGold,omitempty"`,
 	gold_left:         int     `json:"goldLeft"`,
 	tower_tier:        int     `json:"towerTier"`,
 	speed_mult:        f64     `json:"speedMult"`,

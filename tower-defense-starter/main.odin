@@ -112,6 +112,7 @@ main :: proc() {
 			world.towers[world.selected_tower].mode = next_target_mode(world.towers[world.selected_tower].mode)
 		}
 
+		camera.offset = {f32(rl.GetScreenWidth()) * 0.5, f32(rl.GetScreenHeight()) * 0.5}
 		mouse_world := rl.GetScreenToWorld2D(rl.GetMousePosition(), camera)
 		hover_tile, hover_ok := world_to_tile({mouse_world.x, mouse_world.y})
 
@@ -155,7 +156,7 @@ main :: proc() {
 
 		// Placement ghost cursor
 		if hover_ok && world.grid[hover_tile.y][hover_tile.x] == .Empty {
-			valid := can_place_tower(&world.grid, SPAWN_COORD, EXIT_COORD, hover_tile) && world.gold >= TOWER_SPECS[world.selected_kind].cost
+			valid := can_place_tower_in_world(&world, hover_tile) && world.gold >= TOWER_SPECS[world.selected_kind].cost
 			gx := GRID_ORIGIN_X + f32(hover_tile.x) * TILE_SIZE
 			gy := GRID_ORIGIN_Y + f32(hover_tile.y) * TILE_SIZE
 			ghost_col := rl.Color{89, 199, 137, 90} if valid else rl.Color{224, 82, 66, 110}

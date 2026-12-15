@@ -55,6 +55,7 @@ Runner_Runtime :: struct {
 	cfg:         Runner_Config,
 	heap_alloc:  mem.Allocator,
 	spawn_mutex: sync.Mutex,
+	launch_mu:   sync.Mutex,
 	raylib:      Active_Raylib,
 }
 
@@ -598,8 +599,8 @@ run_odin_mission :: proc(
 
 	if check_only {
 		resp.ok = true
-		resp.phase = strings.clone("compile", alloc)
-		resp.passed = true
+		resp.phase = strings.clone("check", alloc)
+		resp.passed = false
 		resp.exit_code = 0
 		resp.kenji_summary = strings.clone("Clean Odin type check! Hit RUN to see Catbot act it out.", alloc)
 		return resp
@@ -678,30 +679,40 @@ raylib_reaper_proc :: proc(t: ^thread.Thread) {
 		free(args, heap)
 	}
 
-	_ = reap_pid(args.pid)
-	_ = os.remove_all(args.tmp_dir)
-
-	sync.mutex_lock(&args.rt.raylib.mu)
-	if args.rt.raylib.pid == args.pid {
-		args.rt.raylib.pid = 0
-		if len(args.rt.raylib.tmp_dir) > 0 {
-			delete(args.rt.raylib.tmp_dir, heap)
-			args.rt.raylib.tmp_dir = ""
+	status: c.int
+	for {
+		reaped := false
+		sync.mutex_lock(&args.rt.raylib.mu)
+		wpid := posix.waitpid(args.pid, &status, {.NOHANG})
+		if wpid == args.pid || (wpid == -1 && posix.errno() != .EINTR) {
+			if args.rt.raylib.pid == args.pid {
+				args.rt.raylib.pid = 0
+				if len(args.rt.raylib.tmp_dir) > 0 {
+					delete(args.rt.raylib.tmp_dir, heap)
+					args.rt.raylib.tmp_dir = ""
+				}
+			}
+			reaped = true
 		}
+		sync.mutex_unlock(&args.rt.raylib.mu)
+		if reaped {
+			break
+		}
+		time.sleep(15 * time.Millisecond)
 	}
-	sync.mutex_unlock(&args.rt.raylib.mu)
+
+	_ = os.remove_all(args.tmp_dir)
 }
 
 stop_active_raylib :: proc(rt: ^Runner_Runtime) {
 	sync.mutex_lock(&rt.raylib.mu)
-	prior_pid := rt.raylib.pid
+	if rt.raylib.pid > 0 {
+		_ = posix.kill(-rt.raylib.pid, .SIGKILL)
+	}
 	prior_reaper := rt.raylib.reaper
 	rt.raylib.reaper = nil
 	sync.mutex_unlock(&rt.raylib.mu)
 
-	if prior_pid > 0 {
-		_ = posix.kill(-prior_pid, .SIGKILL)
-	}
 	if prior_reaper != nil {
 		thread.join(prior_reaper)
 		thread.destroy(prior_reaper)
@@ -804,7 +815,10 @@ build_or_launch_raylib :: proc(
 		return resp
 	}
 
-	// Cap to 1 active Raylib process: kill + reap any prior instance before launching the next.
+	// Cap to 1 active Raylib process: serialize stop -> spawn -> register under `launch_mu`.
+	sync.mutex_lock(&rt.launch_mu)
+	defer sync.mutex_unlock(&rt.launch_mu)
+
 	stop_active_raylib(rt)
 
 	// Inherit desktop environment so macOS Cocoa window & audio initialize cleanly.
@@ -984,6 +998,9 @@ build_or_launch_tower_defense :: proc(
 		)
 		return resp
 	}
+
+	sync.mutex_lock(&rt.launch_mu)
+	defer sync.mutex_unlock(&rt.launch_mu)
 
 	stop_active_raylib(rt)
 

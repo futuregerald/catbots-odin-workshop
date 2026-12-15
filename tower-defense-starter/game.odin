@@ -292,12 +292,42 @@ find_tower_at :: proc(w: ^TD_World, tile: Coord) -> int {
 	return -1
 }
 
+can_place_tower_in_world :: proc(w: ^TD_World, tile: Coord) -> bool {
+	if !in_bounds(tile) || tile == SPAWN_COORD || tile == EXIT_COORD {
+		return false
+	}
+	if w.grid[tile.y][tile.x] != .Empty {
+		return false
+	}
+	for c in w.creeps {
+		if c.alive && c.tile == tile {
+			return false
+		}
+	}
+
+	w.grid[tile.y][tile.x] = .Wall
+	defer w.grid[tile.y][tile.x] = .Empty
+
+	next_flow := build_flow_field(&w.grid, EXIT_COORD)
+	if next_flow[SPAWN_COORD.y][SPAWN_COORD.x] < 0 {
+		return false
+	}
+	for c in w.creeps {
+		if c.alive {
+			if !in_bounds(c.tile) || next_flow[c.tile.y][c.tile.x] < 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 place_tower :: proc(w: ^TD_World, kind: Tower_Kind, tile: Coord) -> (idx: int, ok: bool) {
 	spec := TOWER_SPECS[kind]
 	if spec.cost <= 0 || w.gold < spec.cost {
 		return -1, false
 	}
-	if !can_place_tower(&w.grid, SPAWN_COORD, EXIT_COORD, tile) {
+	if !can_place_tower_in_world(w, tile) {
 		return -1, false
 	}
 	for i in 0 ..< MAX_TOWERS {

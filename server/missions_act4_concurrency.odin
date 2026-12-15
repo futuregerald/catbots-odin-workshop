@@ -1018,7 +1018,7 @@ main :: proc() {
 	}
 	mem.tracking_allocator_destroy(&track)
 
-	race_detected := (!used_mutex) || (actual != expected && !used_mutex)
+	race_detected := !used_mutex
 	evt := Bench_M18_Event{
 		ok             = (actual == expected && used_mutex && leaks == 0),
 		expected_count = expected,
@@ -1181,8 +1181,10 @@ main :: proc() {
 	mem.tracking_allocator_init(&track, orig)
 	context.allocator = mem.tracking_allocator(&track)
 
+	safe_workers := clamp(WORKERS, 0, 64)
+	safe_jobs := clamp(JOBS, 0, 512)
 	tr: Manifold_Tracker
-	jobs_done, checksum := run_sorting_manifold(WORKERS, JOBS, &tr)
+	jobs_done, checksum := run_sorting_manifold(safe_workers, safe_jobs, &tr)
 
 	// Probe zero-worker guard so pool_init's internal clamp(max(n, 1)) cannot hide missing validation.
 	zero_tr: Manifold_Tracker
@@ -1199,8 +1201,8 @@ main :: proc() {
 
 	arena_leaks := tr.open_arenas + zero_tr.open_arenas
 	evt := Bench_M20_Event{
-		ok           = (WORKERS > 0 && jobs_done == JOBS && checksum > 0 && zero_guarded && arena_leaks == 0 && leaks == 0),
-		worker_count = WORKERS,
+		ok           = (safe_workers > 0 && jobs_done == safe_jobs && checksum > 0 && zero_guarded && arena_leaks == 0 && leaks == 0),
+		worker_count = safe_workers,
 		jobs_done    = jobs_done,
 		arena_leaks  = arena_leaks,
 		leaks        = leaks,

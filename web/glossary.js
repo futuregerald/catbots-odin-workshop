@@ -142,7 +142,7 @@ coins: int = 8
 total := fuel + coins // 22 (int)`,
     gotcha:
       'You cannot directly multiply or add an `int` with an `f32` decimal! Wrap the integer in `f32(fuel)` first.',
-    missions: ['M2', 'M3', 'M4', 'M5', 'M6', 'M9', 'M10', 'M11', 'M12'],
+    missions: ['M2', 'M3', 'M4', 'M5', 'M6', 'M9', 'M10', 'M11', 'M12', 'M23', 'M25'],
     docsUrl: 'https://odin-lang.org/docs/overview/#basic-types',
     aliases: ['int', 'i32', 'i64'],
   },
@@ -160,7 +160,7 @@ jump_vel :: f32(-420.0)
 charge := f32(14 + 8) * scale // 99.0 as f32`,
     gotcha:
       'If you write `scale := 4.5` without `: f32`, Odin defaults untyped decimal variables to `f64`! Write `scale: f32 = 4.5` or `f32(4.5)` when matching `f32` math or Raylib.',
-    missions: ['M2', 'M5', 'M8', 'M9', 'M10', 'M12'],
+    missions: ['M2', 'M5', 'M8', 'M9', 'M10', 'M12', 'M15', 'M16'],
     docsUrl: 'https://odin-lang.org/docs/overview/#basic-types',
     aliases: ['f32', '-> f32'],
   },
@@ -196,7 +196,7 @@ wide := f64(f32(4.5))  // explicit conversion from f32 to f64`,
 }`,
     gotcha:
       'Subtracting past `0` on an unsigned number wraps around to a huge number (`4_294_967_295`). Check `idx >= count` before subtracting.',
-    missions: ['M12'],
+    missions: ['M12', 'M15'],
     docsUrl: 'https://odin-lang.org/docs/overview/#basic-types',
     aliases: ['u32', 'u8', 'uint'],
   },
@@ -232,7 +232,7 @@ if !coin.collected && coin.x <= 80.0 {
 fmt.println(greeting, len(greeting))`,
     gotcha:
       'Odin strings are NOT null-terminated (`\\0`) by default. When calling C/Raylib functions that expect a C string, pass a `cstring` instead.',
-    missions: ['M1', 'M4', 'M6', 'M12'],
+    missions: ['M1', 'M4', 'M6', 'M12', 'M23', 'M24', 'M25'],
     docsUrl: 'https://odin-lang.org/docs/overview/#string-type',
     aliases: ['string'],
   },
@@ -446,7 +446,7 @@ case:
 cat := Cat{name = "Catbot", hp = 1, max_hp = 3}`,
     gotcha:
       'Passing a `struct` directly to a procedure copies its values (like a photocopy). Pass `^Cat` (a pointer) whenever the procedure needs to modify the original struct.',
-    missions: ['M4', 'M5', 'M6', 'M9', 'M10', 'M12'],
+    missions: ['M4', 'M5', 'M6', 'M9', 'M10', 'M12', 'M18', 'M19', 'M24', 'M25'],
     docsUrl: 'https://odin-lang.org/docs/overview/#structs',
     aliases: ['struct'],
   },
@@ -468,7 +468,7 @@ cat := Cat{name = "Catbot", hp = 1, max_hp = 3}`,
 kind: Coin_Kind = .Gold`,
     gotcha:
       'Odin checks `switch` statements over enums for completeness — if you add a new variant later, the compiler reminds you everywhere you forgot to handle it.',
-    missions: ['M5', 'M8', 'M12'],
+    missions: ['M5', 'M8', 'M12', 'M13'],
     docsUrl: 'https://odin-lang.org/docs/overview/#enumerations',
     aliases: ['enum', '.SPACE'],
   },
@@ -490,7 +490,7 @@ kind: Coin_Kind = .Gold`,
 score += COIN_VALUE[coin.kind]`,
     gotcha:
       'No manual integer cast is needed to index an enumerated array — pass the enum value directly inside `[...]`.',
-    missions: ['M5'],
+    missions: ['M5', 'M14'],
     docsUrl: 'https://odin-lang.org/docs/overview/#enumerated-arrays',
     aliases: ['[Enum]T', '[Coin_Kind]int', 'COIN_VALUE[coin.kind]'],
   },
@@ -513,7 +513,7 @@ apply_jump :: proc(vy: ^f32) {
 }`,
     gotcha:
       'Odin uses `^T` for pointer types (NOT C/Go `*T`), and `ptr^` to dereference! Never dereference a `nil` pointer — always check `if ptr != nil` if it might be empty.',
-    missions: ['M4', 'M8', 'M10', 'M12'],
+    missions: ['M4', 'M8', 'M10', 'M12', 'M13', 'M15', 'M16', 'M18', 'M21'],
     docsUrl: 'https://odin-lang.org/docs/overview/#pointers',
     aliases: ['^T', '^Cat', 'c: ^Cat', '^f32', 'vy^', 'ptr^', 'c.hp'],
   },
@@ -549,7 +549,7 @@ heal(&cat) // passes ^Cat pointing directly at cat`,
 }`,
     gotcha:
       'Accessing `coins[i]` where `i < 0` or `i >= len(coins)` triggers a bounds-check trap in debug builds. Always loop with `0 ..< len(coins)`.',
-    missions: ['M3', 'M5', 'M11'],
+    missions: ['M3', 'M5', 'M11', 'M23'],
     docsUrl: 'https://odin-lang.org/docs/overview/#slices',
     aliases: ['[]T', '[]Coin', '[]int', '[]byte'],
   },
@@ -569,7 +569,7 @@ heal(&cat) // passes ^Cat pointing directly at cat`,
 }`,
     gotcha:
       'A plain `for coin in coins` gives you a read-only copy of each item. If you copy it into a local variable and change it, the real slice never changes!',
-    missions: ['M5'],
+    missions: ['M5', 'M15'],
     docsUrl: 'https://odin-lang.org/docs/overview/#for-statement',
     aliases: ['for &item', 'for &coin in coins', 'for coin in coins'],
   },
@@ -629,7 +629,7 @@ rl.InitWindow(960, 540, "Workshop")
 defer rl.CloseWindow()`,
     gotcha:
       'Odin\'s `defer` is LEXICAL (runs at the end of the nearest `{ }` block), NOT function-scoped like Go! And multiple `defer` lines run in reverse (last-in, first-out) order.',
-    missions: ['M6', 'M7', 'M11'],
+    missions: ['M6', 'M7', 'M11', 'M13', 'M17', 'M18', 'M19', 'M20', 'M21', 'M24'],
     docsUrl: 'https://odin-lang.org/docs/overview/#defer-statement',
     aliases: ['defer', 'defer delete(...)', 'defer delete(crates)', 'defer delete(weights)', 'defer rl.CloseWindow()'],
   },
@@ -649,7 +649,7 @@ defer rl.CloseWindow()`,
 }`,
     gotcha:
       'Your enclosing procedure\'s last return value must be able to hold the error type (like `Crate_Error :: union #shared_nil { os.Error, json.Marshal_Error }`).',
-    missions: ['M6'],
+    missions: ['M6', 'M17', 'M25'],
     docsUrl: 'https://odin-lang.org/docs/overview/#or_return-operator',
     aliases: ['or_return', 'or_else', 'union #shared_nil'],
   },
@@ -667,7 +667,7 @@ tiles := make([]int, 24, context.allocator)
 scratch := make([]byte, 128, context.temp_allocator)`,
     gotcha:
       'Because `context` is passed by value down the call stack, changing `context.allocator` inside a procedure affects its callees without mutating the caller\'s context.',
-    missions: ['M6', 'M11'],
+    missions: ['M6', 'M11', 'M17'],
     docsUrl: 'https://odin-lang.org/docs/overview/#implicit-context-system',
     aliases: ['context', 'context.allocator'],
   },
@@ -685,7 +685,7 @@ scratch := make([]byte, 128, context.temp_allocator)
 label := fmt.ctprintf("SCORE: %d", score)`,
     gotcha:
       'Never store a pointer or slice allocated on `context.temp_allocator` past a `free_all(context.temp_allocator)` call — its memory will be reused on the next frame!',
-    missions: ['M5', 'M6', 'M11'],
+    missions: ['M5', 'M6', 'M11', 'M26'],
     docsUrl: 'https://odin-lang.org/docs/overview/#implicit-context-system',
     aliases: ['temp_allocator', 'context.temp_allocator', 'free_all', 'defer free_all(context.temp_allocator)'],
   },
@@ -708,7 +708,7 @@ arena_alloc := virtual.arena_allocator(&arena)
 tiles := make([]int, tile_count, arena_alloc)`,
     gotcha:
       'Always check the error from `virtual.arena_init_growing(&arena)` and pair it immediately with `defer virtual.arena_destroy(&arena)`.',
-    missions: ['M11'],
+    missions: ['M11', 'M20', 'M24'],
     docsUrl: 'https://pkg.odin-lang.org/core/mem/virtual/',
     aliases: ['virtual.Arena', 'core:mem/virtual', 'defer virtual.arena_destroy(&arena)'],
   },
@@ -727,7 +727,7 @@ defer mem.tracking_allocator_destroy(&track)
 context.allocator = mem.tracking_allocator(&track)`,
     gotcha:
       'Catbot\'s M6 and M11 Vacuum Tubes wire TWO `Tracking_Allocator`s (one on `context.allocator` and one on `context.temp_allocator`) to report exact leaked bytes live!',
-    missions: ['M6', 'M11'],
+    missions: ['M6', 'M11', 'M17', 'M19', 'M24', 'M27'],
     docsUrl: 'https://pkg.odin-lang.org/core/mem/#Tracking_Allocator',
     aliases: ['Tracking_Allocator', 'mem.Tracking_Allocator'],
   },
@@ -753,7 +753,7 @@ case Screen_Victory: return "VICTORY"
 }`,
     gotcha:
       'Without `#no_nil`, an Odin union starts as `nil` and requires handling the `nil` case. Add `#no_nil` for state machines that always have a valid first state.',
-    missions: ['M12'],
+    missions: ['M12', 'M16', 'M25'],
     docsUrl: 'https://odin-lang.org/docs/overview/#unions',
     aliases: ['union #no_nil', 'Game_Screen :: union #no_nil', 'union'],
   },
@@ -854,7 +854,7 @@ sparks: #soa[64]Spark
 sparks[0] = Spark{x = 12, y = 120, life = 0.5, active = true}`,
     gotcha:
       'You cannot take a single `&sparks[i]` pointer to an entire `Spark` struct inside `#soa` because its fields live in separate parallel arrays! Take `&sparks[i].x` or assign the whole `Spark{...}` value.',
-    missions: ['M12'],
+    missions: ['M12', 'M15'],
     docsUrl: 'https://odin-lang.org/docs/overview/#soa-data-types',
     aliases: ['#soa', '#soa[MAX_SPARKS]Spark'],
   },
@@ -896,7 +896,7 @@ append(&burst_queue, Spark{x = 10, y = 20, life = 0.4, active = true})
 }`,
     gotcha:
       'Checking only `alive` causes the classic "ABA stale-handle hijack" bug: a new drone living in recycled slot 0 looks alive to an old handle unless you also verify `w.drones[h.idx].gen != h.gen`!',
-    missions: ['M12'],
+    missions: ['M12', 'M15'],
     docsUrl: 'https://odin-lang.org/docs/overview/#structs',
     aliases: ['{idx, gen}', 'Entity_Handle', 'w.drones[h.idx].gen != h.gen'],
   },
@@ -998,7 +998,7 @@ rl.DrawText(label, 24, 24, 20, rl.WHITE)`,
   // ==================== ACT III · TOWER DEFENSE & TESTING ====================
   {
     id: 'flow_field',
-    term: 'flow_field',
+    term: 'build_flow_field',
     title: 'Reverse BFS Flow-Field Grid',
     category: 'Raylib',
     meaning:
@@ -1018,7 +1018,7 @@ rl.DrawText(label, 24, 24, 20, rl.WHITE)`,
   },
   {
     id: 'aseprite_tags',
-    term: 'aseprite_tags',
+    term: 'frameTags',
     title: 'Aseprite JSON Sprite Sheet Tags (`frameTags`)',
     category: 'Raylib',
     meaning:
@@ -1038,7 +1038,7 @@ rl.DrawText(label, 24, 24, 20, rl.WHITE)`,
   },
   {
     id: 'texture_filter_point',
-    term: 'texture_filter_point',
+    term: 'SetTextureFilter(.POINT)',
     title: 'Crisp Pixel-Art Filtering (`SetTextureFilter(.POINT)`)',
     category: 'Raylib',
     meaning:
@@ -1057,7 +1057,7 @@ rl.SetTextureFilter(tex, .POINT)`,
   },
   {
     id: 'fault_injection',
-    term: 'fault_injection',
+    term: 'Failing_Allocator',
     title: 'Allocator OOM Fault Injection (`Failing_Allocator`)',
     category: 'Memory',
     meaning:
@@ -1076,7 +1076,7 @@ defer context.allocator = prev`,
   },
   {
     id: 'sanitize_address',
-    term: 'sanitize_address',
+    term: '-sanitize:address',
     title: 'AddressSanitizer (`-sanitize:address`)',
     category: 'Memory',
     meaning:
@@ -1095,7 +1095,7 @@ defer context.allocator = prev`,
   // ==================== ACT IV · CONCURRENCY ====================
   {
     id: 'sync_guard',
-    term: 'sync_guard',
+    term: 'sync.guard',
     title: 'Scoped Mutex Guard (`sync.guard`)',
     category: 'Concurrency',
     meaning:
@@ -1113,7 +1113,7 @@ defer context.allocator = prev`,
   },
   {
     id: 'sync_chan',
-    term: 'sync_chan',
+    term: 'core:sync/chan',
     title: 'Typed Channels (`core:sync/chan`)',
     category: 'Concurrency',
     meaning:
@@ -1133,7 +1133,7 @@ chan.close(ch)         // Pass ch BY VALUE!`,
   },
   {
     id: 'thread_pool',
-    term: 'thread_pool',
+    term: 'thread.Pool',
     title: 'Worker Thread Pool (`core:thread` Pool)',
     category: 'Concurrency',
     meaning:
@@ -1154,7 +1154,7 @@ thread.pool_finish(&pool)`,
   },
   {
     id: 'wait_group',
-    term: 'wait_group',
+    term: 'sync.Wait_Group',
     title: 'Wait Group & Timeout (`sync.Wait_Group`)',
     category: 'Concurrency',
     meaning:
@@ -1173,7 +1173,7 @@ finished := sync.wait_group_wait_with_timeout(&wg, 150 * time.Millisecond)`,
   },
   {
     id: 'atomic_cas',
-    term: 'atomic_cas',
+    term: 'atomic_compare_exchange_strong',
     title: 'Lock-Free Compare-And-Swap (`atomic_compare_exchange_strong`)',
     category: 'Concurrency',
     meaning:
@@ -1194,7 +1194,7 @@ finished := sync.wait_group_wait_with_timeout(&wg, 150 * time.Millisecond)`,
   },
   {
     id: 'lock_ordering',
-    term: 'lock_ordering',
+    term: 'sync.mutex_lock',
     title: 'Canonical Lock Ordering (AB/BA Deadlock Prevention)',
     category: 'Concurrency',
     meaning:
@@ -1214,7 +1214,7 @@ sync.mutex_lock(&second.mu); defer sync.mutex_unlock(&second.mu)`,
   },
   {
     id: 'backpressure',
-    term: 'backpressure',
+    term: 'chan.try_send',
     title: 'Bounded-Queue Backpressure (`chan.try_send` -> 503)',
     category: 'Concurrency',
     meaning:
@@ -1234,7 +1234,7 @@ sync.mutex_lock(&second.mu); defer sync.mutex_unlock(&second.mu)`,
   // ==================== ACT V · PRODUCTION REST API ====================
   {
     id: 'http_smuggling',
-    term: 'http_smuggling',
+    term: 'Content-Length',
     title: 'HTTP/1.1 Request Smuggling Defense',
     category: 'REST API',
     meaning:
@@ -1254,7 +1254,7 @@ if strings.equal_fold(name, "content-length") {
   },
   {
     id: 'hmac_sha256',
-    term: 'hmac_sha256',
+    term: 'hmac.sum',
     title: 'HMAC-SHA256 Signing (`core:crypto/hmac`)',
     category: 'REST API',
     meaning:
@@ -1272,15 +1272,15 @@ sig_hex := string(hex.encode(mac[:], context.temp_allocator))`,
   },
   {
     id: 'constant_time',
-    term: 'constant_time',
+    term: 'compare_constant_time',
     title: 'Constant-Time MAC Comparison (`crypto.compare_constant_time`)',
     category: 'REST API',
     meaning:
       'Ordinary `==` stops at the first mismatching byte, leaking timing side-channels that let attackers guess an HMAC byte-by-byte. `crypto.compare_constant_time(a, b)` checks every byte in uniform time.',
     validInputs:
       'Returns `int`: `1` if equal, `0` if different — always compare `== 1`!',
-    example: `raw_sig, ok := hex.decode(transmute([]byte)sig_hex, context.temp_allocator)
-valid := ok && len(raw_sig) == len(mac) && crypto.compare_constant_time(mac[:], raw_sig) == 1`,
+    example: `raw_sig, dec_err := hex.decode(transmute([]byte)sig_hex, context.temp_allocator)
+valid := dec_err == nil && len(raw_sig) == len(mac) && crypto.compare_constant_time(mac[:], raw_sig) == 1`,
     gotcha:
       '`crypto.compare_constant_time` returns an `int` (`1` or `0`), NOT a `bool` — write `== 1` explicitly.',
     missions: ['M26'],
@@ -1289,7 +1289,7 @@ valid := ok && len(raw_sig) == len(mac) && crypto.compare_constant_time(mac[:], 
   },
   {
     id: 'token_bucket',
-    term: 'token_bucket',
+    term: 'Token_Bucket',
     title: 'Mutex Token-Bucket Rate Limiter (`429 Retry-After`)',
     category: 'REST API',
     meaning:
@@ -1310,7 +1310,7 @@ valid := ok && len(raw_sig) == len(mac) && crypto.compare_constant_time(mac[:], 
   },
   {
     id: 'graceful_drain',
-    term: 'graceful_drain',
+    term: '/readyz -> 503',
     title: 'Graceful SIGTERM Drain (`/healthz` vs `/readyz`)',
     category: 'REST API',
     meaning:
@@ -1329,7 +1329,7 @@ valid := ok && len(raw_sig) == len(mac) && crypto.compare_constant_time(mac[:], 
   },
   {
     id: 'ephemeral_port',
-    term: 'ephemeral_port',
+    term: 'net.listen_tcp(:0)',
     title: 'Ephemeral `:0` Loopback Integration Testing',
     category: 'REST API',
     meaning:
@@ -1417,7 +1417,7 @@ export function resolveInlineTermId(rawCode) {
   if (txt.includes('sanitize:address')) return 'sanitize_address';
   if (txt.includes('sync.guard') || txt.includes('sync.Mutex')) return 'sync_guard';
   if (txt.includes('chan.') || txt.includes('sync/chan')) return 'sync_chan';
-  if (txt.includes('thread.Pool') || txt.includes('pool_init') || txt.includes('pool_add_task')) return 'thread_pool';
+  if (txt.includes('thread.Pool') || txt.includes('pool_init') || txt.includes('pool_add_task') || txt.includes('pool_finish') || txt.includes('pool_destroy')) return 'thread_pool';
   if (txt.includes('wait_group') || txt.includes('Wait_Group')) return 'wait_group';
   if (txt.includes('atomic_compare_exchange') || txt.includes('atomic_load') || txt.includes('atomic_add') || txt.includes('atomic_store')) return 'atomic_cas';
   if (txt.includes('Transfer-Encoding') || txt.includes('transfer-encoding') || txt.includes('Content-Length') || txt.includes('content-length')) return 'http_smuggling';
@@ -1425,7 +1425,7 @@ export function resolveInlineTermId(rawCode) {
   if (txt.includes('compare_constant_time')) return 'constant_time';
   if (txt.includes('Token_Bucket') || txt.includes('Retry-After')) return 'token_bucket';
   if (txt.includes('/readyz') || txt.includes('/healthz') || txt.includes('draining') || txt.includes('SIGTERM')) return 'graceful_drain';
-  if (txt.includes('bound_endpoint') || txt.includes('listen_tcp')) return 'ephemeral_port';
+  if (txt.includes('bound_endpoint') || txt.includes('listen_tcp') || txt.includes(':0')) return 'ephemeral_port';
   if (/^f32\s*\(/.test(txt)) return 'cast-f32';
   if (/^u8\s*\(/.test(txt) || /^f64\s*\(/.test(txt)) return 'cast-f32';
   if (/^package\b/.test(txt)) return 'package';
@@ -1458,8 +1458,8 @@ export function resolveInlineTermId(rawCode) {
   if (txt.includes('Camera2D') || txt.includes('GetScreenToWorld2D')) return 'camera2d';
   if (txt.includes('fmt.ctprintf')) return 'fmt-ctprintf';
   if (txt.includes('rl.')) return 'raylib-procs';
-  if (txt.includes('[Coin_Kind]') || txt.includes('[Enum]')) return 'enum-array';
-  if (txt.startsWith('[]')) return 'slice';
+  if (txt.includes('[Coin_Kind]') || txt.includes('[Tower_Kind]') || txt.includes('[Enum]')) return 'enum-array';
+  if (txt.startsWith('[]') || txt.includes(':]')) return 'slice';
   if (txt.includes('^')) return 'pointer';
   if (txt.startsWith('&') || txt.includes('(&')) return 'address-of';
   if (txt.includes('::')) return 'const-bind';
@@ -1473,6 +1473,7 @@ export function resolveInlineTermId(rawCode) {
   if (/\bstring\b/.test(txt)) return 'string';
   if (/\bstruct\b/.test(txt)) return 'struct';
   if (/\benum\b/.test(txt) || /^\.[A-Z_]+$/.test(txt)) return 'enum';
+  if (txt.includes('core:')) return 'import';
   if (txt.includes(':')) return 'type-annot';
 
   return null;

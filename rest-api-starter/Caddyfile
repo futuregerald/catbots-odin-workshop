@@ -11,6 +11,10 @@ arcade.example.com {
 		-Server
 	}
 
+	# Internal-only Prometheus scraping — block public ingress to /metrics
+	@metrics path /metrics
+	respond @metrics 403
+
 	reverse_proxy 127.0.0.1:8080 {
 		health_uri /readyz
 		health_interval 5s

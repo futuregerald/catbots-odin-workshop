@@ -75,7 +75,15 @@ function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeDocsUrl(url) {
+  return typeof url === 'string' && url.startsWith('https://')
+    ? url
+    : 'https://odin-lang.org/docs/overview/';
 }
 
 function formatInlineCode(text, interactive = true) {
@@ -670,7 +678,7 @@ function openTermOverlay(termId) {
   $('term-overlay-example').innerHTML = highlightOdinBlock(entry.example);
   $('term-overlay-gotcha').innerHTML = `<strong>Common Beginner Gotcha:</strong> ${formatInlineCode(entry.gotcha, false)}`;
   $('term-overlay-missions').textContent = `Used in: ${(entry.missions || []).join(', ')}`;
-  $('link-term-docs').href = entry.docsUrl || 'https://odin-lang.org/docs/overview/';
+  $('link-term-docs').href = safeDocsUrl(entry.docsUrl);
   $('btn-copy-term-example').textContent = 'Copy';
 
   const ov = $('term-overlay');
@@ -966,16 +974,20 @@ async function runCode(mode = 'run') {
       }
     }
     if (m.id === 'm16-economy-upgrades' && res.telemetry) {
-      if (typeof res.telemetry.goldLeft === 'number' && Number.isFinite(res.telemetry.goldLeft) && res.telemetry.goldLeft >= 40 && res.telemetry.goldLeft <= 2000) {
-        state.tunedStartGold = Math.max(120, Math.round(res.telemetry.goldLeft));
+      if (typeof res.telemetry.startGold === 'number' && Number.isFinite(res.telemetry.startGold) && res.telemetry.startGold > 0) {
+        state.tunedStartGold = Math.round(Math.max(40, Math.min(2000, res.telemetry.startGold)));
       }
-      if (typeof res.telemetry.speedMult === 'number' && Number.isFinite(res.telemetry.speedMult) && res.telemetry.speedMult >= 0.5 && res.telemetry.speedMult <= 4.0) {
-        state.tunedWaveSpeed = res.telemetry.speedMult;
+      if (typeof res.telemetry.speedMult === 'number' && Number.isFinite(res.telemetry.speedMult) && res.telemetry.speedMult > 0) {
+        state.tunedWaveSpeed = Math.max(0.5, Math.min(4.0, res.telemetry.speedMult));
+      }
+      if (typeof res.telemetry.towerRange === 'number' && Number.isFinite(res.telemetry.towerRange) && res.telemetry.towerRange > 0) {
+        state.tunedTowerRange = Math.max(60, Math.min(400, res.telemetry.towerRange));
       }
     }
 
     const wasCompleted = !!state.completed[m.id];
-    if (res.passed) {
+    const isCheckMode = mode === 'check' || res.phase === 'check';
+    if (!isCheckMode && res.passed) {
       state.completed[m.id] = true;
       persist();
       const actBp = state.blueprints.find((bp) => bp.unlockMissionId === m.id);
@@ -984,8 +996,13 @@ async function runCode(mode = 'run') {
       }
     }
 
-    const primaryAnim = stage.applyRunResult(m.id, res);
-    audio.playForReaction(primaryAnim, !!res.passed);
+    if (!isCheckMode) {
+      const primaryAnim = stage.applyRunResult(m.id, res);
+      audio.playForReaction(primaryAnim, !!res.passed);
+    } else if (res.diagnostics && res.diagnostics.length > 0) {
+      const primaryAnim = stage.applyRunResult(m.id, res);
+      audio.playForReaction(primaryAnim, false);
+    }
 
     renderOutputOverlay(res);
     renderDiscoverLines();
@@ -993,7 +1010,7 @@ async function runCode(mode = 'run') {
     renderObjectiveBar();
     renderExperimentPills();
 
-    if (res.phase === 'compile' && !res.ok) {
+    if (res.phase === 'compile' && (!res.ok || !res.passed)) {
       setStatus('err', `Odin found ${state.diagnostics.length || 1} compile issue(s)`);
       const firstDiag = state.diagnostics[0];
       const msg = firstDiag && firstDiag.tip ? firstDiag.tip : res.kenjiSummary;
@@ -1003,9 +1020,15 @@ async function runCode(mode = 'run') {
       setStatus('err', 'Steam governor tripped at 2.5s');
       setKenjiSpeech(res.kenjiSummary, '2.5s Guard');
       toggleOutputOverlay(true);
-    } else if (mode === 'check') {
+    } else if (isCheckMode && res.ok) {
       setStatus('ok', `Odin check clean (${res.compileMs}ms)`);
       setKenjiSpeech('Syntax and types look solid! Pull RUN to execute on the workbench.', 'Check OK');
+    } else if (isCheckMode) {
+      setStatus('err', `Odin found ${state.diagnostics.length || 1} check issue(s)`);
+      const firstDiag = state.diagnostics[0];
+      const msg = firstDiag && firstDiag.tip ? firstDiag.tip : res.kenjiSummary;
+      setKenjiSpeech(msg, 'Compiler Tip');
+      toggleOutputOverlay(true);
     } else if (res.passed) {
       setStatus('ok', `Passed · ${res.compileMs + res.runMs}ms`);
       const bark = res.reactions && res.reactions[0] ? res.reactions[0].kenjiLine : res.kenjiSummary;
@@ -1230,24 +1253,29 @@ function updateManualCatIndicator() {
 function renderManualCategories() {
   const list = $('manual-cat-list');
   if (!list) return;
-  list.innerHTML = '';
-  GLOSSARY_CATEGORIES.forEach((cat) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.role = 'tab';
-    const active = state.manualCategory === cat;
-    btn.className = 'manual-cat-btn' + (active ? ' active' : '');
-    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    btn.textContent = cat;
-    btn.addEventListener('click', () => {
-      state.manualCategory = cat;
-      state.manualHighlightId = null;
-      renderManualCategories();
-      renderManualEntries(true);
-      updateManualCatIndicator();
-      audio.click();
+  if (list.children.length === 0) {
+    GLOSSARY_CATEGORIES.forEach((cat) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      btn.className = 'manual-cat-btn';
+      btn.dataset.cat = cat;
+      btn.textContent = cat;
+      btn.addEventListener('click', () => {
+        state.manualCategory = cat;
+        state.manualHighlightId = null;
+        renderManualCategories();
+        renderManualEntries(true);
+        updateManualCatIndicator();
+        audio.click();
+      });
+      list.appendChild(btn);
     });
-    list.appendChild(btn);
+  }
+  list.querySelectorAll('.manual-cat-btn').forEach((btn) => {
+    const active = btn.dataset.cat === state.manualCategory;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
   });
   updateManualCatIndicator();
 }
@@ -1328,7 +1356,7 @@ function renderManualEntries(resetScroll = false) {
           `<div class="term-gotcha"><strong>Gotcha:</strong> ${formatInlineCode(entry.gotcha, false)}</div>` +
           `<div class="manual-entry-meta">` +
             `<span class="term-missions">Missions: ${escapeHtml((entry.missions || []).join(', '))}</span>` +
-            `<a class="mini-btn term-docs-link" href="${escapeHtml(entry.docsUrl)}" target="_blank" rel="noopener noreferrer">` +
+            `<a class="mini-btn term-docs-link" href="${escapeHtml(safeDocsUrl(entry.docsUrl))}" target="_blank" rel="noopener noreferrer">` +
               `<span>Official Odin Docs</span>` +
               `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3h7v7M13 3L6.5 9.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
             `</a>` +
@@ -1350,11 +1378,16 @@ function renderManualEntries(resetScroll = false) {
 }
 
 function copyTextWithFeedback(text, btn) {
-  const original = btn.textContent;
+  if (!btn.dataset.origLabel) {
+    btn.dataset.origLabel = btn.textContent;
+  }
+  const original = btn.dataset.origLabel;
   const done = () => {
+    if (btn._copyTimer) clearTimeout(btn._copyTimer);
     btn.textContent = 'Copied';
-    setTimeout(() => {
+    btn._copyTimer = setTimeout(() => {
       btn.textContent = original;
+      btn._copyTimer = null;
     }, 1200);
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1384,25 +1417,30 @@ function updateActTabIndicator(listId, indicatorId) {
 function renderMissionActTabs() {
   const list = $('mission-act-list');
   if (!list) return;
-  list.innerHTML = '';
-  const items = [{ value: 'all', label: 'All (27)' }, ...ACT_GROUPS.map((g) => ({ value: g.act, label: g.short }))];
-  items.forEach((it) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.role = 'tab';
-    const active = state.missionActFilter === it.value;
-    btn.className = 'act-tab-btn' + (active ? ' active' : '');
-    btn.dataset.act = String(it.value);
-    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    btn.textContent = it.label;
-    btn.addEventListener('click', () => {
-      state.missionActFilter = it.value;
-      renderMissionActTabs();
-      renderMissionMap();
-      updateActTabIndicator('mission-act-list', 'mission-act-indicator');
-      audio.click();
+  if (list.children.length === 0) {
+    const items = [{ value: 'all', label: 'All (27)' }, ...ACT_GROUPS.map((g) => ({ value: g.act, label: g.short }))];
+    items.forEach((it) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      btn.className = 'act-tab-btn';
+      btn.dataset.act = String(it.value);
+      btn.textContent = it.label;
+      btn.addEventListener('click', () => {
+        state.missionActFilter = it.value;
+        renderMissionActTabs();
+        renderMissionMap();
+        updateActTabIndicator('mission-act-list', 'mission-act-indicator');
+        audio.click();
+      });
+      list.appendChild(btn);
     });
-    list.appendChild(btn);
+  }
+  const activeVal = String(state.missionActFilter);
+  list.querySelectorAll('.act-tab-btn').forEach((btn) => {
+    const active = btn.dataset.act === activeVal;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
   });
   updateActTabIndicator('mission-act-list', 'mission-act-indicator');
 }
@@ -1471,29 +1509,37 @@ function renderMissionMap() {
 function renderBlueprintActTabs() {
   const list = $('blueprint-act-list');
   if (!list) return;
-  list.innerHTML = '';
   const totalProjects = state.blueprints.reduce((sum, bp) => sum + ((bp.projects || []).length), 0);
-  const items = [
-    ...ACT_GROUPS.map((g) => ({ value: g.act, label: g.short })),
-    { value: 'all', label: `All (${totalProjects || 15})` },
-  ];
-  items.forEach((it) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.role = 'tab';
-    const active = state.blueprintActFilter === it.value;
-    btn.className = 'act-tab-btn' + (active ? ' active' : '');
-    btn.dataset.bpAct = String(it.value);
-    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    btn.textContent = it.label;
-    btn.addEventListener('click', () => {
-      state.blueprintActFilter = it.value;
-      renderBlueprintActTabs();
-      renderBlueprintsBody();
-      updateActTabIndicator('blueprint-act-list', 'blueprint-act-indicator');
-      audio.click();
+  if (list.children.length === 0) {
+    const items = [
+      ...ACT_GROUPS.map((g) => ({ value: g.act, label: g.short })),
+      { value: 'all', label: `All (${totalProjects || 15})` },
+    ];
+    items.forEach((it) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      btn.className = 'act-tab-btn';
+      btn.dataset.bpAct = String(it.value);
+      btn.textContent = it.label;
+      btn.addEventListener('click', () => {
+        state.blueprintActFilter = it.value;
+        renderBlueprintActTabs();
+        renderBlueprintsBody();
+        updateActTabIndicator('blueprint-act-list', 'blueprint-act-indicator');
+        audio.click();
+      });
+      list.appendChild(btn);
     });
-    list.appendChild(btn);
+  } else {
+    const allBtn = list.querySelector('.act-tab-btn[data-bp-act="all"]');
+    if (allBtn) allBtn.textContent = `All (${totalProjects || 15})`;
+  }
+  const activeVal = String(state.blueprintActFilter);
+  list.querySelectorAll('.act-tab-btn').forEach((btn) => {
+    const active = btn.dataset.bpAct === activeVal;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
   });
   updateActTabIndicator('blueprint-act-list', 'blueprint-act-indicator');
 }
@@ -1824,6 +1870,11 @@ function initEvents() {
         toggleOutputOverlay(false);
         return;
       }
+      const toast = $('act-complete-toast');
+      if (toast && toast.classList.contains('open')) {
+        hideActCompleteToast();
+        return;
+      }
     }
 
     if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
@@ -1880,6 +1931,13 @@ function initEvents() {
 
   window.addEventListener('resize', () => {
     applySplitLayout(state.splitPct);
+    if (state.activeDrawer === 'missions') {
+      updateActTabIndicator('mission-act-list', 'mission-act-indicator');
+    } else if (state.activeDrawer === 'blueprints') {
+      updateActTabIndicator('blueprint-act-list', 'blueprint-act-indicator');
+    } else if (state.activeDrawer === 'manual') {
+      updateManualCatIndicator();
+    }
   });
 }
 

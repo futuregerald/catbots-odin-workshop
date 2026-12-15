@@ -227,6 +227,22 @@ test_http_framing_and_security_guards :: proc(t: ^testing.T) {
 	_, s_dup := parse_http_request(transmute([]byte)dup_cl, alloc)
 	testing.expect_value(t, s_dup, Http_Parse_Status.Bad_Request)
 
+	// 4b. Bare-LF header injection, whitespace before colon, and duplicate security headers rejected
+	_, s_lf := parse_http_request(transmute([]byte)string("GET / HTTP/1.1\r\nHost: 127.0.0.1:8686\nX-Injected: 1\r\n\r\n"), alloc)
+	testing.expect_value(t, s_lf, Http_Parse_Status.Bad_Request)
+
+	_, s_ws := parse_http_request(transmute([]byte)string("POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nContent-Length : 2\r\n\r\n{}"), alloc)
+	testing.expect_value(t, s_ws, Http_Parse_Status.Bad_Request)
+
+	_, s_dup_orig := parse_http_request(transmute([]byte)string("POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nOrigin: http://127.0.0.1:8686\r\nOrigin: https://evil.example\r\n\r\n"), alloc)
+	testing.expect_value(t, s_dup_orig, Http_Parse_Status.Bad_Request)
+
+	_, s_dup_sfs := parse_http_request(transmute([]byte)string("POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Site: cross-site\r\n\r\n"), alloc)
+	testing.expect_value(t, s_dup_sfs, Http_Parse_Status.Bad_Request)
+
+	_, s_dup_ct := parse_http_request(transmute([]byte)string("POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:8686\r\nContent-Type: application/json\r\nContent-Type: text/plain\r\n\r\n"), alloc)
+	testing.expect_value(t, s_dup_ct, Http_Parse_Status.Bad_Request)
+
 	// 5. Loopback Host & Origin validation
 	testing.expect(t, is_allowed_loopback_host("127.0.0.1:8686", 8686), "127.0.0.1:port allowed")
 	testing.expect(t, is_allowed_loopback_host("localhost:8686", 8686), "localhost:port allowed")
@@ -762,4 +778,73 @@ test_live_http_server_roundtrip_and_zero_leaks :: proc(t: ^testing.T) {
 
 	r_trav, _ := send_raw_http(p, fmt.tprintf("GET /../server/main.odin HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", p), scratch_alloc)
 	testing.expect(t, strings.has_prefix(r_trav, "HTTP/1.1 404 Not Found"), "static traversal -> 404")
+}
+
+@(test)
+test_check_mode_rewrite_raylib_and_act5_line_numbers :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil, "arena init")
+	defer virtual.arena_destroy(&arena)
+	alloc := virtual.arena_allocator(&arena)
+
+	repo_root := find_test_repo_root(alloc)
+	rt := make_test_runner(repo_root)
+
+	m4, ok_m4 := find_mission("m4-wire")
+	testing.expect(t, ok_m4, "m4-wire must exist")
+	chk_starter := run_odin_mission(&rt, m4, m4.starter_code, true, alloc)
+	testing.expect(t, chk_starter.ok, "check_only on valid starter must return ok=true")
+	testing.expect_value(t, chk_starter.phase, "check")
+	testing.expect(t, !chk_starter.passed, "check_only must never mark mission passed")
+	testing.expect_value(t, chk_starter.exit_code, 0)
+
+	chk_solution := run_odin_mission(&rt, m4, m4.solution_code, true, alloc)
+	testing.expect(t, chk_solution.ok && chk_solution.phase == "check" && !chk_solution.passed, "check_only on solution must also return phase=check and passed=false")
+
+	m16, ok_m16 := find_mission("m16-economy-upgrades")
+	testing.expect(t, ok_m16, "m16-economy-upgrades must exist")
+	r_m16 := run_odin_mission(&rt, m16, m16.solution_code, false, alloc)
+	testing.expect(t, r_m16.ok && r_m16.passed && r_m16.telemetry.start_gold == 120, "M16 must emit startGold telemetry")
+
+	rw_tab := rewrite_raylib_import_for_sandbox("package main\nimport\trl\t`vendor:raylib`\n", alloc)
+	testing.expect(t, strings.contains(rw_tab, `import	rl	"./mock_rl"`), "tab + backtick raylib import must rewrite")
+
+	rw_semi := rewrite_raylib_import_for_sandbox("package main; import rl \"vendor:raylib\"\n", alloc)
+	testing.expect(t, strings.contains(rw_semi, `package main; import rl "./mock_rl"`), "semicolon raylib import must rewrite")
+
+	rw_block := rewrite_raylib_import_for_sandbox("/* header */ import rl `vendor:raylib` // keep comment \"vendor:raylib\"\n", alloc)
+	testing.expect(t, strings.contains(rw_block, `/* header */ import rl "./mock_rl" // keep comment "vendor:raylib"`), "block-comment-prefixed import must rewrite without touching trailing comment")
+
+	rw_line_comment := rewrite_raylib_import_for_sandbox("// import rl \"vendor:raylib\"\n", alloc)
+	testing.expect_value(t, rw_line_comment, "// import rl \"vendor:raylib\"\n")
+
+	for m in get_all_missions() {
+		if m.act != 5 {
+			continue
+		}
+		starter_lines := strings.split_lines(m.starter_code, alloc)
+		for ml in m.lines {
+			testing.expectf(
+				t,
+				ml.line_num >= 1 && ml.line_num <= len(starter_lines),
+				"mission %s line_num %d out of range (len=%d)",
+				m.id,
+				ml.line_num,
+				len(starter_lines),
+			)
+			if ml.line_num >= 1 && ml.line_num <= len(starter_lines) {
+				testing.expectf(
+					t,
+					starter_lines[ml.line_num - 1] == ml.text,
+					"mission %s line %d mismatch: got %q, want %q",
+					m.id,
+					ml.line_num,
+					starter_lines[ml.line_num - 1],
+					ml.text,
+				)
+			}
+		}
+	}
 }

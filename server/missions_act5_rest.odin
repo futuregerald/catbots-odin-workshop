@@ -790,8 +790,8 @@ MISSIONS_ACT5_REST := [5]Mission_Spec{
 		lines         = {
 			{6, `MAX_HEADER_BYTES :: 16 * 1024`, "header_gate", "Hard 16 KiB ceiling on HTTP headers (`431 Request Header Fields Too Large`) prevents memory-exhaustion header floods before any handler runs.", "Real servers pair bounded framing with `net.set_option(sock, .Receive_Timeout, ...)` against slowloris stalls."},
 			{7, `MAX_BODY_BYTES   :: 64 * 1024`, "body_scale", "Hard 64 KiB ceiling on request bodies (`413 Payload Too Large`). Check `n > MAX_BODY_BYTES` BEFORE allocating a body buffer!", "Always reject oversized `Content-Length` before reading bytes off the TCP socket."},
-			{37, `		key := strings.to_lower(strings.trim_space(line[:colon]), context.temp_allocator)`, "smuggle_gate", "Bug #1 (Request Smuggling): Add `if key == \"transfer-encoding\" { return 400, 0 }`! Mixing `Transfer-Encoding` and `Content-Length` lets attackers smuggle hidden requests past reverse proxies.", "See RFC 9112 — rejecting `Transfer-Encoding` outright when unused eliminates CL.TE/TE.CL desync classes."},
-			{39, `		if key == "content-length" {`, "cl_gate", "Bug #2: Track `has_cl := false` and return `400, 0` on a second `Content-Length` or invalid/negative value, and return `413, 0` if `n > MAX_BODY_BYTES`!", "Exact same hardened parser powers both `server/http.odin` and `rest-api-starter/http.odin`!"},
+			{40, `		key := strings.to_lower(strings.trim_space(line[:colon]), context.temp_allocator)`, "smuggle_gate", "Bug #1 (Request Smuggling): Add `if key == \"transfer-encoding\" { return 400, 0 }`! Mixing `Transfer-Encoding` and `Content-Length` lets attackers smuggle hidden requests past reverse proxies.", "See RFC 9112 — rejecting `Transfer-Encoding` outright when unused eliminates CL.TE/TE.CL desync classes."},
+			{42, `		if key == "content-length" {`, "cl_gate", "Bug #2: Track `has_cl := false` and return `400, 0` on a second `Content-Length` or invalid/negative value, and return `413, 0` if `n > MAX_BODY_BYTES`!", "Exact same hardened parser powers both `server/http.odin` and `rest-api-starter/http.odin`!"},
 		},
 		dares         = {
 			{id = "smuggling_alert", label = "Dare: Send CL + TE Smuggled Request", code = M23_STARTER, hint = "Watch the brass inspector gate sound the CL+TE HTTP smuggling alarm!"},
@@ -832,10 +832,10 @@ MISSIONS_ACT5_REST := [5]Mission_Spec{
 		starter_code  = M24_STARTER,
 		solution_code = M24_SOLUTION,
 		lines         = {
-			{18, `	req_alloc := init_req_arena(&arena, tracker)`, "arena_tube", "Bug #1: Every HTTP request allocates scratch strings inside its own `virtual.Arena`. Add `defer destroy_req_arena(&arena, tracker)` immediately so even `403`/`404` early returns leak 0 bytes!", "Per-request arenas wipe all temporary request memory in O(1) when the handler returns."},
-			{20, `	req_id = fmt.tprintf("req-%04d", req_seq)`, "switchboard", "Middleware stamps every request with a correlation `X-Request-Id` and logs structured lines via `core:log`.", "Correlation IDs let you trace a single user request across logs and metrics."},
-			{24, `	_ = sec_fetch_site`, "csrf_bridge", "Bug #2: Replace this with `if method == \"POST\" && sec_fetch_site == \"cross-site\" { return 403, \"\", req_id }` so cross-site form/fetch mutations are blocked!", "Checking `Sec-Fetch-Site` is a zero-dependency modern CSRF barrier."},
-			{25, `	if strings.has_prefix(path, "/api/v1/scores/") {`, "switchboard", "Bug #3: Extract `game := path[len(\"/api/v1/scores/\"):]` (rejecting empty or nested `/` segments) and return `200, game, req_id`!", "Zero-allocation slice extraction parses REST path parameters at wire speed."},
+			{19, `	req_alloc := init_req_arena(&arena, tracker)`, "arena_tube", "Bug #1: Every HTTP request allocates scratch strings inside its own `virtual.Arena`. Add `defer destroy_req_arena(&arena, tracker)` immediately so even `403`/`404` early returns leak 0 bytes!", "Per-request arenas wipe all temporary request memory in O(1) when the handler returns."},
+			{21, `	req_id = fmt.tprintf("req-%04d", req_seq)`, "switchboard", "Middleware stamps every request with a correlation `X-Request-Id` and logs structured lines via `core:log`.", "Correlation IDs let you trace a single user request across logs and metrics."},
+			{25, `	_ = sec_fetch_site`, "csrf_bridge", "Bug #2: Replace this with `if method == \"POST\" && sec_fetch_site == \"cross-site\" { return 403, \"\", req_id }` so cross-site form/fetch mutations are blocked!", "Checking `Sec-Fetch-Site` is a zero-dependency modern CSRF barrier."},
+			{26, `	if strings.has_prefix(path, "/api/v1/scores/") {`, "switchboard", "Bug #3: Extract `game := path[len(\"/api/v1/scores/\"):]` (rejecting empty or nested `/` segments) and return `200, game, req_id`!", "Zero-allocation slice extraction parses REST path parameters at wire speed."},
 		},
 		dares         = {
 			{id = "arena_leak_flood", label = "Dare: Drop `defer arena_destroy` (100 Reqs)", code = M24_DARE_LEAK_FLOOD, hint = "Flood 100 rapid requests until the amber memory sight-glass trips the leak alarm!"},
@@ -873,7 +873,7 @@ MISSIONS_ACT5_REST := [5]Mission_Spec{
 			{15, `Api_Error :: union #shared_nil {`, "error_union", "`union #shared_nil` combines `json.Unmarshal_Error` and your domain `Validation_Error` into one clean error type compatible with `or_return`!", "No exceptions or hidden allocations — every failure mode is explicit in the return signature."},
 			{21, `parse_score_strict :: proc(body: []byte, alloc: mem.Allocator) -> (input: Score_Input, err: Api_Error) {`, "assay_scales", "Bug alert! After `json.unmarshal(...) or_return`, validate `len(input.player) in 2..=24`, `input.game in {\"catbot86\", \"brass_bastion\"}`, and `input.score in 0..=1_000_000`!", "Return a `Validation_Error` variant so the caller maps it cleanly to HTTP 422."},
 			{26, `decode_and_validate_score :: proc(body: []byte, alloc: mem.Allocator) -> (input: Score_Input, status: int, code: string) {`, "receipt_stamp", "Maps `nil` -> `200 ok`, `json.Unmarshal_Error` -> `400 invalid_json`, and `Validation_Error` -> `422 validation_failed`.", "Separating 400 (syntax) from 422 (domain rules) makes REST APIs predictable for clients."},
-			{33, `		delete(parsed.player, alloc)`, "receipt_stamp", "Frees unmarshaled JSON strings on validation failure so even rejected 422 requests leak 0 bytes!", "Tracking_Allocator verifies 0 leaks across 200, 400, and 422 paths alike."},
+			{34, `		delete(parsed.player, alloc)`, "receipt_stamp", "Frees unmarshaled JSON strings on validation failure so even rejected 422 requests leak 0 bytes!", "Tracking_Allocator verifies 0 leaks across 200, 400, and 422 paths alike."},
 		},
 		dares         = {
 			{id = "malformed_json_jam", label = "Dare: Send Broken JSON `{score: NaN`", code = M25_DARE_MALFORMED, hint = "Watch the brass stamp reject malformed syntax with 400 INVALID_JSON!"},

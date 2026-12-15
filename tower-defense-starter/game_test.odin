@@ -216,3 +216,41 @@ test_zero_leak_wave_reset_and_oom_fault_injection :: proc(t: ^testing.T) {
 	_, oom_err := reset_wave_buffers(12, mem.Allocator{failing_alloc_proc, &fa})
 	testing.expect_value(t, oom_err, mem.Allocator_Error.Out_Of_Memory)
 }
+
+@(test)
+test_place_tower_rejects_occupied_or_boxing_live_creep :: proc(t: ^testing.T) {
+	w: TD_World
+	init_td_world(&w)
+	w.gold = 400
+
+	h, ok_spawn := spawn_creep(&w, 60, 50, 10)
+	testing.expect(t, ok_spawn, "spawn creep")
+	c, ok_res := resolve_creep(&w, h)
+	testing.expect(t, ok_res, "resolve creep")
+
+	occupied_tile := Coord{2, 4}
+	c.tile = occupied_tile
+	c.pos = tile_center_world(occupied_tile)
+
+	testing.expect(t, !can_place_tower_in_world(&w, occupied_tile), "occupied tile preview must be invalid")
+	_, ok_occ := place_tower(&w, .Cannon, occupied_tile)
+	testing.expect(t, !ok_occ, "place_tower must reject tile occupied by live creep")
+	testing.expect_value(t, w.grid[occupied_tile.y][occupied_tile.x], Tile.Empty)
+
+	w.grid[0][0] = .Wall
+	w.grid[0][2] = .Wall
+	w.flow = build_flow_field(&w.grid, EXIT_COORD)
+	c.tile = Coord{1, 0}
+	c.pos = tile_center_world(c.tile)
+
+	choke_tile := Coord{1, 1}
+	testing.expect(t, can_place_tower(&w.grid, SPAWN_COORD, EXIT_COORD, choke_tile), "spawn->exit remains open without creep check")
+	testing.expect(t, !can_place_tower_in_world(&w, choke_tile), "sealing alcove around live creep must be invalid")
+	_, ok_box := place_tower(&w, .Cannon, choke_tile)
+	testing.expect(t, !ok_box, "place_tower must reject boxing in a live creep")
+	testing.expect_value(t, w.grid[choke_tile.y][choke_tile.x], Tile.Empty)
+
+	open_tile := Coord{2, 5}
+	idx_open, ok_open := place_tower(&w, .Cannon, open_tile)
+	testing.expect(t, ok_open && idx_open >= 0, "unrelated open tile must still allow placement")
+}

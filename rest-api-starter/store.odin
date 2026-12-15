@@ -1,5 +1,6 @@
 package rest_api
 
+import "core:crypto"
 import "core:encoding/json"
 import "core:fmt"
 import "core:mem"
@@ -7,7 +8,10 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
+import "core:sys/posix"
 import "core:time"
+
+MAX_SCORES :: 1000
 
 Score_Entry :: struct {
 	id:         int    `json:"id"`,
@@ -42,6 +46,24 @@ Score_Store :: struct {
 	data_file: string,
 	next_id:   int,
 	entries:   [dynamic]Score_Entry,
+}
+
+@(private = "file")
+trim_scores_locked :: proc(s: ^Score_Store) {
+	if len(s.entries) <= MAX_SCORES {
+		return
+	}
+	slice.sort_by(s.entries[:], proc(a, b: Score_Entry) -> bool {
+		if a.score != b.score {
+			return a.score > b.score
+		}
+		return a.id > b.id
+	})
+	for i in MAX_SCORES ..< len(s.entries) {
+		delete(s.entries[i].player, s.alloc)
+		delete(s.entries[i].game, s.alloc)
+	}
+	resize(&s.entries, MAX_SCORES)
 }
 
 store_init :: proc(s: ^Score_Store, data_file: string, alloc: mem.Allocator) {
@@ -98,6 +120,7 @@ store_load_from_file :: proc(s: ^Score_Store) -> bool {
 				max_id = e.id
 			}
 		}
+		trim_scores_locked(s)
 		s.next_id = max(snap.next_id, max_id + 1)
 	}
 	return true
@@ -116,8 +139,43 @@ persist_locked :: proc(s: ^Score_Store) -> bool {
 	if err != nil {
 		return false
 	}
-	tmp_path := fmt.tprintf("%s.tmp", s.data_file)
-	if w_err := os.write_entire_file(tmp_path, raw); w_err != nil {
+
+	rand_raw: [8]byte
+	crypto.rand_bytes(rand_raw[:])
+	hex_chars := "0123456789abcdef"
+	hex_buf: [16]byte
+	for b, i in rand_raw {
+		hex_buf[i * 2] = hex_chars[(b >> 4) & 0xF]
+		hex_buf[i * 2 + 1] = hex_chars[b & 0xF]
+	}
+
+	tmp_path := fmt.tprintf("%s.%s.tmp", s.data_file, string(hex_buf[:]))
+	c_tmp := strings.clone_to_cstring(tmp_path, context.temp_allocator)
+	fd := posix.open(c_tmp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, {.IRUSR, .IWUSR})
+	if fd < 0 {
+		return false
+	}
+
+	written := 0
+	write_ok := true
+	for written < len(raw) {
+		rem := len(raw) - written
+		n := posix.write(fd, raw_data(raw[written:]), uint(rem))
+		if n > 0 {
+			written += int(n)
+			continue
+		}
+		if n == -1 && posix.errno() == .EINTR {
+			continue
+		}
+		write_ok = false
+		break
+	}
+
+	sync_ok := write_ok && (posix.fsync(fd) == .OK)
+	close_ok := (posix.close(fd) == .OK)
+	if !sync_ok || !close_ok {
+		_ = os.remove(tmp_path)
 		return false
 	}
 	if r_err := os.rename(tmp_path, s.data_file); r_err != nil {
@@ -137,9 +195,6 @@ store_add_score :: proc(s: ^Score_Store, player, game: string, score: int, out_a
 			created_at = time.to_unix_seconds(time.now()),
 		}
 		s.next_id += 1
-		append(&s.entries, entry)
-		persisted = persist_locked(s)
-
 		created = Score_Entry{
 			id         = entry.id,
 			player     = strings.clone(entry.player, out_alloc),
@@ -147,6 +202,9 @@ store_add_score :: proc(s: ^Score_Store, player, game: string, score: int, out_a
 			score      = entry.score,
 			created_at = entry.created_at,
 		}
+		append(&s.entries, entry)
+		trim_scores_locked(s)
+		persisted = persist_locked(s)
 	}
 	return created, persisted
 }

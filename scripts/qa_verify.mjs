@@ -579,6 +579,16 @@ async function main() {
     await page.waitForTimeout(200);
     await page.locator('#mission-map-body .mission-item', { hasText: 'Prod Ops' }).click();
     await page.waitForTimeout(300);
+    await page.click('#btn-check');
+    await waitForRunDone(page);
+    const m27CheckOnly = await page.evaluate(() => ({
+      badge: document.getElementById('objective-badge-lbl')?.textContent?.trim(),
+      toastOpen: document.getElementById('act-complete-toast')?.classList.contains('open'),
+      status: document.getElementById('status-txt')?.textContent?.trim(),
+    }));
+    console.log('   M27 Check-only regression:', JSON.stringify(m27CheckOnly));
+    assert(m27CheckOnly.badge === 'GOAL', `Check button falsely passed M27: ${JSON.stringify(m27CheckOnly)}`);
+    assert(!m27CheckOnly.toastOpen, `Check button falsely opened Act Complete toast: ${JSON.stringify(m27CheckOnly)}`);
     await page.click('#tab-edit');
     await page.fill('#code-editor', m27Spec.solutionCode);
     await page.click('#btn-run');

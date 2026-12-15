@@ -324,7 +324,7 @@ export class BrassDioramaStage {
     const hasAnim = (name) => anims.includes(name);
 
     // Compile error sparks across all missions
-    if (!res.ok && res.phase === 'compile') {
+    if (res.phase === 'compile' && (!res.ok || !res.passed)) {
       this._triggerShake(0.2, 4);
       this._spawnBurst(this.w * 0.5, this.h * 0.55, 10, ['#FF7058', '#FFD275']);
       if (missionId === 'm1-wake') {
@@ -333,7 +333,7 @@ export class BrassDioramaStage {
         this.m1.speech = 'Bzzt?! Check Odin!';
         this.m1.speechT = 4;
       }
-      return;
+      return primaryAnim;
     }
 
     // Timeout steam governor anywhere
@@ -346,7 +346,7 @@ export class BrassDioramaStage {
       for (let i = 0; i < 14; i++) {
         this.m3.steamPuffs.push({ x: 0, y: 0, vx: (random() - 0.5) * 70, vy: -50 - random() * 75, life: 1, r: 6 + random() * 8 });
       }
-      return;
+      return primaryAnim;
     }
 
     switch (missionId) {

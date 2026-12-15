@@ -1348,6 +1348,7 @@ import rl "./mock_rl"
 @(private = "file")
 Bench_M16_Event :: struct {
 	ok:          bool ` + "`json:\"ok\"`" + `,
+	start_gold:  int  ` + "`json:\"startGold\"`" + `,
 	gold_left:   int  ` + "`json:\"goldLeft\"`" + `,
 	tower_tier:  int  ` + "`json:\"towerTier\"`" + `,
 	speed_mult:  f64  ` + "`json:\"speedMult\"`" + `,
@@ -1390,6 +1391,7 @@ main :: proc() {
 
 	evt := Bench_M16_Event{
 		ok          = snap_ok && bought_primary && neg_rejected && debt_rejected && up1 && up2 && !up3 && tier_idx == 3 && clamp_ok,
+		start_gold  = START_GOLD,
 		gold_left   = gold,
 		tower_tier  = tier_idx,
 		speed_mult  = eff_mult,

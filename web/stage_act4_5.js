@@ -20,10 +20,10 @@ const P = {
 
 export function createAct45State() {
   return {
-    m18: { expected: 40000, actual: 28412, race: true, lockUsed: false, earlyJoin: false, passed: false, speech: '', speechT: 0 },
+    m18: { expected: 8000, actual: 5412, race: true, lockUsed: false, earlyJoin: false, passed: false, speech: '', speechT: 0 },
     m19: { sent: 8, recv: 8, closed: false, stalled: false, burst: false, passed: false, speech: '', speechT: 0 },
     m20: { workers: 4, jobsDone: 24, arenaLeaks: 0, zeroStall: false, overdrive: false, passed: false, speech: '', speechT: 0 },
-    m21: { peak: 0, expected: 900, casSwaps: 0, drained: false, clobbered: false, hardKill: false, passed: false, speech: '', speechT: 0 },
+    m21: { peak: 0, expected: 9000, casSwaps: 0, drained: false, clobbered: false, hardKill: false, passed: false, speech: '', speechT: 0 },
     m22: { deadlockAvoided: false, accepted: 4, rejected503: 0, freeze: false, flood: false, passed: false, speech: '', speechT: 0 },
     m23: { status: 200, smugglingBlocked: false, bodyCap: true, alert: false, overflow: false, passed: false, speech: '', speechT: 0 },
     m24: { route: ':game', reqId: 'req-001', arenaDestroyed: false, arenaLeaks: 1, csrfBlocked: false, passed: false, speech: '', speechT: 0 },
@@ -38,7 +38,7 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
   switch (missionId) {
     case 'm18-threads-mutex': {
       const s = s45.m18;
-      s.expected = t.expectedCount || 40000;
+      s.expected = t.expectedCount ?? 8000;
       s.actual = t.actualCount ?? 0;
       s.lockUsed = !!t.lockUsed;
       s.race = hasAnim('data_race_corrupt') || !!t.raceDetected || !s.lockUsed;
@@ -52,6 +52,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = `sync.guard: ${s.actual}/${s.expected}!`;
         stage._spawnBurst(stage.w * 0.5, stage.h * 0.46, 18, [P.emerald, P.tungsten, P.brassHi]);
+      } else {
+        s.speech = `Count ${s.actual}/${s.expected}`;
       }
       s.speechT = 5.5;
       return true;
@@ -74,6 +76,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = `${s.recv}/${s.sent} Parcels Delivered!`;
         stage._spawnBurst(stage.w * 0.74, stage.h * 0.46, 16, [P.emerald, P.tungsten]);
+      } else {
+        s.speech = `Delivered ${s.recv}/${s.sent}`;
       }
       s.speechT = 5.5;
       return true;
@@ -99,6 +103,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = `${s.workers} Workers · ${s.jobsDone} Jobs · 0 Leaks`;
         stage._spawnBurst(stage.w * 0.52, stage.h * 0.48, 18, [P.emerald, P.tungsten]);
+      } else {
+        s.speech = `${s.workers} Workers · ${s.jobsDone} Jobs`;
       }
       s.speechT = 5.5;
       return true;
@@ -107,7 +113,7 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
     case 'm21-atomics-shutdown': {
       const s = s45.m21;
       s.peak = t.actualCount ?? 0;
-      s.expected = t.expectedCount || 900;
+      s.expected = t.expectedCount ?? 9000;
       s.casSwaps = t.casSwaps ?? 0;
       s.drained = !!t.drainedCleanly;
       s.clobbered = hasAnim('cas_starvation_storm');
@@ -121,6 +127,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = `CAS Peak ${s.peak} · SIGTERM Drained!`;
         stage._spawnBurst(stage.w * 0.45, stage.h * 0.44, 18, [P.emerald, P.tungsten]);
+      } else {
+        s.speech = `Peak ${s.peak}/${s.expected}`;
       }
       s.speechT = 5.5;
       return true;
@@ -143,6 +151,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = `Lock #1->#2 · ${s.rejected503}x 503 Shed!`;
         stage._spawnBurst(stage.w * 0.5, stage.h * 0.42, 22, [P.emerald, P.tungsten, P.brassHi]);
+      } else {
+        s.speech = `Accepted ${s.accepted} · Shed ${s.rejected503}`;
       }
       s.speechT = 6;
       return true;
@@ -150,7 +160,7 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
 
     case 'm23-http-framing': {
       const s = s45.m23;
-      s.status = t.httpStatus || 200;
+      s.status = t.httpStatus ?? 200;
       s.smugglingBlocked = !!t.smugglingBlocked;
       s.bodyCap = !!t.bodyCapEnforced;
       s.alert = hasAnim('smuggling_alert') || !s.smugglingBlocked;
@@ -165,6 +175,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = '431/413/400 Gates Armed!';
         stage._spawnBurst(stage.w * 0.52, stage.h * 0.45, 18, [P.emerald, P.tungsten]);
+      } else {
+        s.speech = `HTTP ${s.status} · Check Framing`;
       }
       s.speechT = 5.5;
       return true;
@@ -187,6 +199,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = `Routed ${s.route} · 0 B Arena!`;
         stage._spawnBurst(stage.w * 0.5, stage.h * 0.45, 18, [P.emerald, P.tungsten]);
+      } else {
+        s.speech = `Routed ${s.route} · Check CSRF/Arena`;
       }
       s.speechT = 5.5;
       return true;
@@ -194,7 +208,7 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
 
     case 'm25-json-contracts': {
       const s = s45.m25;
-      s.status = t.httpStatus || 200;
+      s.status = t.httpStatus ?? 200;
       s.errorCode = t.errorCode || 'ok';
       s.malformed = hasAnim('malformed_json_jam') || s.status === 400;
       s.cheat422 = hasAnim('cheat_score_422') || s.status === 422;
@@ -207,6 +221,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = '200 / 400 / 422 Contracts Clean!';
         stage._spawnBurst(stage.w * 0.5, stage.h * 0.45, 18, [P.emerald, P.tungsten]);
+      } else {
+        s.speech = `HTTP ${s.status} · ${s.errorCode}`;
       }
       s.speechT = 5.5;
       return true;
@@ -217,7 +233,7 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       s.hmacValid = !!t.hmacValid;
       s.constTime = !!t.constantTimeOk;
       s.rateLimited = t.rateLimited ?? 0;
-      s.retryAfter = t.retryAfterSec || 1;
+      s.retryAfter = t.retryAfterSec ?? 1;
       s.timingWarn = hasAnim('timing_leak_warn') || !s.constTime;
       s.burst = hasAnim('rate_limit_burst');
       s.passed = !!res.passed;
@@ -230,6 +246,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = 'HMAC Constant-Time + Bucket Armed!';
         stage._spawnBurst(stage.w * 0.5, stage.h * 0.45, 18, [P.emerald, P.tungsten]);
+      } else {
+        s.speech = 'Check HMAC & Rate Limit';
       }
       s.speechT = 5.5;
       return true;
@@ -237,7 +255,7 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
 
     case 'm27-prod-ops': {
       const s = s45.m27;
-      s.port = t.ephemeralPort || 0;
+      s.port = t.ephemeralPort ?? 0;
       s.healthOk = t.healthOk !== false;
       s.drained = !!t.drainedCleanly;
       s.metricsReqs = t.metricsRequests ?? 0;
@@ -252,6 +270,8 @@ export function applyAct45Result(stage, missionId, res, t, hasAnim) {
       } else if (s.passed) {
         s.speech = `:${s.port} Drained · ${s.metricsReqs} Reqs · 0 B!`;
         stage._spawnBurst(stage.w * 0.5, stage.h * 0.4, 26, [P.emerald, P.tungsten, P.brassHi]);
+      } else {
+        s.speech = `:${s.port} · ${s.metricsReqs} Reqs`;
       }
       s.speechT = 6;
       return true;
@@ -767,7 +787,7 @@ function drawM25(stage, nowS, dt) {
   // Right: Brass Receipt Stamper (200 / 400 / 422)
   const rx = stage.w * 0.76;
   const ry = floorY - 64 * sc;
-  const isErr = s.status >= 400;
+  const isErr = s.status >= 400 || (!s.passed && s.errorCode === 'cheat_unblocked');
   stage._box(rx - 62 * sc, ry - 48 * sc, 124 * sc, 102 * sc, 10, isErr ? '#4B1F1C' : '#1E2D25', stage.activeToyId === 'receipt_stamp' ? P.tungsten : (isErr ? P.ruby : P.emerald), 2.2);
   e.fillStyle = isErr ? '#FFD2C9' : P.emerald;
   e.font = `800 ${max(18, round(22 * sc))}px monospace`;
@@ -811,14 +831,15 @@ function drawM26(stage, nowS, dt) {
   e.font = `800 ${max(10.5, round(11 * sc))}px monospace`;
   e.textAlign = 'center';
   e.textBaseline = 'middle';
-  e.fillText(s.constTime && s.hmacValid ? 'HMAC-SHA256 · CONST-TIME' : '401 / TIMING CHECK', hx, hy - 32 * sc);
+  e.fillText(s.constTime && s.hmacValid ? 'HMAC-SHA256 · CONST-TIME' : '401 / TIMING CHECK', hx, hy - 32 * sc, 176 * sc);
 
   // Constant-time oscilloscope flat bar vs jagged leak
   stage._box(hx - 82 * sc, hy - 14 * sc, 164 * sc, 54 * sc, 6, '#141B18', '#4A6B5C', 1.4);
+  const scopePhase = stage.reducedMotion ? 0 : nowS * 8;
   e.beginPath();
   for (let x = 0; x <= 148; x += 4) {
     const px = hx - 74 * sc + x * sc;
-    const py = hy + 13 * sc + (s.constTime ? 0 : sin(x * 0.4 + nowS * 8) * 14 * sc);
+    const py = hy + 13 * sc + (s.constTime ? 0 : sin(x * 0.4 + scopePhase) * 14 * sc);
     if (x === 0) e.moveTo(px, py);
     else e.lineTo(px, py);
   }
@@ -829,17 +850,18 @@ function drawM26(stage, nowS, dt) {
   // Right: Dripping Brass Token Bucket
   const bx = stage.w * 0.74;
   const by = floorY - 74 * sc;
-  stage._box(bx - 74 * sc, by - 54 * sc, 148 * sc, 118 * sc, 10, P.walnut, stage.activeToyId === 'token_bucket' ? P.tungsten : P.brass, 2.2);
+  const bucketW = 164 * sc;
+  stage._box(bx - bucketW / 2, by - 54 * sc, bucketW, 118 * sc, 10, P.walnut, stage.activeToyId === 'token_bucket' ? P.tungsten : P.brass, 2.2);
   e.fillStyle = P.brassHi;
   e.font = `800 ${max(10, round(10.5 * sc))}px monospace`;
-  e.fillText('TOKEN BUCKET (CAP 5)', bx, by - 34 * sc);
-  const rem = s.burst ? 0 : (s.rateLimited > 0 ? 1 : 5);
+  e.fillText('TOKEN BUCKET (CAP 5)', bx, by - 34 * sc, bucketW - 14 * sc);
+  const rem = (s.burst || s.rateLimited > 0) ? 0 : 5;
   for (let i = 0; i < 5; i++) {
     stage._circ(bx - 44 * sc + i * 22 * sc, by + 2 * sc, 8 * sc, i < rem ? P.tungsten : '#322620', P.outline, 1.4);
   }
   e.fillStyle = s.rateLimited > 0 ? '#FFD2C9' : P.emerald;
-  e.font = `800 ${max(10, round(10.5 * sc))}px monospace`;
-  e.fillText(s.rateLimited > 0 ? `429 Retry-After: ${s.retryAfter}s (${s.rateLimited}x)` : '200 OK', bx, by + 36 * sc);
+  e.font = `800 ${max(9.5, round(10 * sc))}px monospace`;
+  e.fillText(s.rateLimited > 0 ? `429 Retry: ${s.retryAfter}s (${s.rateLimited}x)` : '200 OK', bx, by + 36 * sc, bucketW - 14 * sc);
 
   const tagY = floorY + 18 * sc;
   stage._tag(hx - 30 * sc, tagY, 'HMAC Tumbler', stage.activeToyId === 'hmac_tumbler', sc * 0.84);
@@ -849,7 +871,7 @@ function drawM26(stage, nowS, dt) {
   stage.hits.push(
     { id: 'hmac_tumbler', x: hx - 96 * sc, y: hy - 54 * sc, w: 192 * sc, h: 40 * sc, fn: () => stage.onToyClick('hmac_tumbler') },
     { id: 'timing_scope', x: hx - 96 * sc, y: hy - 14 * sc, w: 192 * sc, h: 78 * sc, fn: () => stage.onToyClick('timing_scope') },
-    { id: 'token_bucket', x: bx - 76 * sc, y: by - 56 * sc, w: 152 * sc, h: 122 * sc, fn: () => stage.onToyClick('token_bucket') }
+    { id: 'token_bucket', x: bx - bucketW / 2 - 2 * sc, y: by - 56 * sc, w: bucketW + 4 * sc, h: 122 * sc, fn: () => stage.onToyClick('token_bucket') }
   );
   if (s.speech && s.speechT > 0) stage._bubble(stage.w * 0.5, hy - 68 * sc, s.speech, sc);
 }

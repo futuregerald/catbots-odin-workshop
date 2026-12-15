@@ -9,6 +9,10 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
+MAX_RATE_LIMIT_BUCKETS :: 1024
+MAX_BUCKET_KEY_LEN     :: 64
+STALE_BUCKET_NS        :: i64(60_000_000_000)
+
 Token_Bucket :: struct {
 	tokens:         f64,
 	last_refill_ns: i64,
@@ -68,19 +72,71 @@ rate_limiter_destroy :: proc(rl: ^Rate_Limiter) {
 	}
 }
 
+@(private = "file")
+evict_buckets_locked :: proc(rl: ^Rate_Limiter, now_ns: i64) {
+	if len(rl.buckets) < MAX_RATE_LIMIT_BUCKETS {
+		return
+	}
+
+	stale: [64]string
+	stale_count := 0
+	for k, b in rl.buckets {
+		is_stale := (now_ns - b.last_refill_ns > STALE_BUCKET_NS)
+		if !is_stale && now_ns > b.last_refill_ns {
+			elapsed_sec := f64(now_ns - b.last_refill_ns) / 1e9
+			if b.tokens + elapsed_sec * rl.refill_per_sec >= rl.capacity {
+				is_stale = true
+			}
+		}
+		if is_stale && stale_count < len(stale) {
+			stale[stale_count] = k
+			stale_count += 1
+		}
+	}
+	for i in 0 ..< stale_count {
+		k := stale[i]
+		delete_key(&rl.buckets, k)
+		delete(k, rl.alloc)
+	}
+
+	for len(rl.buckets) >= MAX_RATE_LIMIT_BUCKETS {
+		oldest_key := ""
+		oldest_ns: i64 = max(i64)
+		found_oldest := false
+		for k, b in rl.buckets {
+			if !found_oldest || b.last_refill_ns < oldest_ns {
+				oldest_ns = b.last_refill_ns
+				oldest_key = k
+				found_oldest = true
+			}
+		}
+		if !found_oldest {
+			break
+		}
+		delete_key(&rl.buckets, oldest_key)
+		delete(oldest_key, rl.alloc)
+	}
+}
+
 rate_limiter_allow :: proc(rl: ^Rate_Limiter, client_key: string, now_ns_in: i64 = 0) -> (allowed: bool, retry_after_sec: int) {
 	now_ns := now_ns_in if now_ns_in > 0 else time.to_unix_nanoseconds(time.now())
+	key := client_key if len(client_key) > 0 else "unknown"
+	if len(key) > MAX_BUCKET_KEY_LEN {
+		key = key[:MAX_BUCKET_KEY_LEN]
+	}
+
 	if sync.guard(&rl.mu) {
-		bucket, exists := rl.buckets[client_key]
+		_, exists := rl.buckets[key]
 		if !exists {
-			bucket = Token_Bucket{
+			evict_buckets_locked(rl, now_ns)
+			key_copy := strings.clone(key, rl.alloc)
+			rl.buckets[key_copy] = Token_Bucket{
 				tokens         = rl.capacity,
 				last_refill_ns = now_ns,
 			}
-			key_copy := strings.clone(client_key, rl.alloc)
-			rl.buckets[key_copy] = bucket
 		}
 
+		bucket := &rl.buckets[key]
 		if now_ns > bucket.last_refill_ns {
 			elapsed_sec := f64(now_ns - bucket.last_refill_ns) / 1e9
 			bucket.tokens = min(rl.capacity, bucket.tokens + elapsed_sec * rl.refill_per_sec)
@@ -89,11 +145,9 @@ rate_limiter_allow :: proc(rl: ^Rate_Limiter, client_key: string, now_ns_in: i64
 
 		if bucket.tokens >= 1.0 {
 			bucket.tokens -= 1.0
-			rl.buckets[client_key] = bucket
 			return true, 0
 		}
 
-		rl.buckets[client_key] = bucket
 		needed := 1.0 - bucket.tokens
 		wait_sec := int(math.ceil(needed / rl.refill_per_sec))
 		return false, max(wait_sec, 1)
