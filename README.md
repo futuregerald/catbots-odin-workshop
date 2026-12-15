@@ -84,7 +84,11 @@ All mission edits, completion stamps, discovered quirks, split width, and mute p
 
 ## The 27-Mission Curriculum (5 Acts)
 
-### Act I · Pure Odin on the Brass Bench (`M1–M6`)
+Progress through **27 focused missions** (~6 hours total across 5 Acts) from zero Odin syntax to native Raylib + Aseprite games, multi-threaded pipelines, and a deployable pure-Odin REST API server. See [`docs/CURRICULUM.md`](docs/CURRICULUM.md) for the full mission-by-mission deep dive, mental-model bridges, harness verification checks, and all 15 End-of-Act Blueprints.
+
+### Act I · Pure Odin on the Brass Bench (`M1–M6`, 67 min)
+
+Build your Odin mental model from line 0 with zero graphics boilerplate: wire up a waking console greeting, a typed RAM charge calculator, a range-switched gear conveyor, a pointer-driven healer, an in-place coin collector, and a zero-leak JSON crate archiver verified by dual `mem.Tracking_Allocator` vacuum tubes. These six missions cement Odin's explicit conversions, value-vs-pointer semantics, lexical `defer`, and `union #shared_nil` + `or_return` error handling before touching any libraries.
 
 | # | Mission | File | Core Odin (`dev-2026-12`) Concepts | Est. |
 |---|---|---|---|---|
@@ -95,7 +99,9 @@ All mission edits, completion stamps, discovered quirks, split width, and mute p
 | **M5** | Coin Tray & Pointer Loops | `coins.odin` | `struct`, `enum`, enumerated arrays `[Enum]T`, slices `[]T`, `for &item`, `fmt.ctprintf` | 12 min |
 | **M6** | Vacuum Tubes & Zero Leaks | `tubes.odin` | `[dynamic]T`, `map`, `or_else`, lexical `defer`, `core:os` + JSON, `union #shared_nil`, `or_return`, dual `Tracking_Allocator` | 15 min |
 
-### Act II · Plugging In `vendor:raylib` (`M7–M12`)
+### Act II · Plugging In `vendor:raylib` (`M7–M12`, 76 min)
+
+Bring Catbot '86 to life as a 60 FPS desktop platformer using Odin's bundled `vendor:raylib`: open a cartridge window, tune Y-down jump physics (and bonk the swinging overhead lamp), mirror sprite sheets with `DrawTexturePro`, map mouse clicks through `Camera2D` with `#reverse for` swap-erase, eliminate frame leaks with `virtual.Arena` + `context.temp_allocator`, and assemble a data-oriented entity loop with `union #no_nil`, `#soa`, and generational handles. Unlocks 1-click **Launch Raylib** (`starter-project/`).
 
 | # | Mission | File | Core Odin & Raylib Concepts | Est. |
 |---|---|---|---|---|
@@ -106,7 +112,9 @@ All mission edits, completion stamps, discovered quirks, split width, and mute p
 | **M11** | Arenas & The Implicit Context | `arena.odin` | `core:mem/virtual` growing `Arena`, `defer virtual.arena_destroy`, `context.temp_allocator`, `free_all` | 15 min |
 | **M12** | Grand Brass Cartridge Finale | `finale.odin` | Exhaustive `union #no_nil`, `distinct` IDs, `bit_set`, `#soa[N]T`, generational `{idx, gen}` handles | 15 min |
 
-### Act III · Brass Bastion Tower Defense (`M13–M17`)
+### Act III · Brass Bastion Tower Defense (`M13–M17`, 72 min)
+
+Step up to a complete multi-system game architecture powering **Brass Bastion Tower Defense**: compute stack-allocated reverse-BFS flow fields with speculative choke-point rejection, parse real Aseprite JSON `frameTags` (`forward` and `pingpong`) with crisp `.POINT` filtering, stop ABA homing-missile hijacks under wave churn, guard tower upgrades and economy invariants, and harden everything with table-driven tests, custom `Failing_Allocator` OOM fault injection, and `-sanitize:address`. Unlocks 1-click **Launch Tower Defense** (`tower-defense-starter/`).
 
 | # | Mission | File | Core Odin, Aseprite & TD Concepts | Est. |
 |---|---|---|---|---|
@@ -116,7 +124,9 @@ All mission edits, completion stamps, discovered quirks, split width, and mute p
 | **M16** | Economy, Upgrades & Launch TD | `economy.odin` | `GetScreenToWorld2D` tile snap, `union #no_nil` upgrades (`Tier_Base` → `Tier_Mk2` → `Tier_Overclock`), gold guard, 1-click desktop TD launch | 14 min |
 | **M17** | Odin Game Testing & OOM Injection | `td_tests.odin` | Table-driven `@(test)`, `Tracking_Allocator` 0-leak wave reset, custom `Failing_Allocator` OOM fault injection, `-sanitize:address` | 15 min |
 
-### Act IV · Concurrency Mastery (`M18–M22`)
+### Act IV · Concurrency Mastery (`M18–M22`, 73 min)
+
+Move from single-threaded simulations to safe multi-core Odin systems without a garbage collector: tame data races with `core:thread` + scoped `sync.guard(&mu)`, wire directional typed channels (`core:sync/chan`) closed cleanly by value, scale fan-out/fan-in pipelines on `thread.Pool` with lock-free per-worker `virtual.Arena`s, build lock-free CAS peak trackers and cooperative `SIGTERM` drains, and eliminate AB/BA deadlocks while shedding traffic spikes via `chan.try_send` (`503`).
 
 | # | Mission | File | Core Odin Concurrency Concepts | Est. |
 |---|---|---|---|---|
@@ -126,7 +136,9 @@ All mission edits, completion stamps, discovered quirks, split width, and mute p
 | **M21** | Atomics, CAS & SIGTERM Drain | `atomics_valve.odin` | `sync.atomic_load`/`store`/`add` (returns previous value!), `atomic_compare_exchange_strong`, cooperative drain | 15 min |
 | **M22** | Deadlocks, Backpressure & ASan | `deadlock_guard.odin` | Canonical lock ordering, `chan.try_send` 503 load shedding, `sync.Barrier`, `wait_group_wait_with_timeout` | 15 min |
 
-### Act V · Production REST API Server (`M23–M27`)
+### Act V · Production REST API Server (`M23–M27`, 72 min)
+
+Assemble every systems skill into a real, zero-dependency pure-Odin backend that pairs directly with both desktop games: harden HTTP/1.1 framing against `431`/`413` overflows and CL+TE request smuggling, route `:game` paths inside O(1)-destroyed per-request `virtual.Arena`s with CSRF protection, separate `400` JSON syntax errors from `422` domain validation via `union #shared_nil`, sign requests with constant-time HMAC-SHA256 + mutex Token-Bucket `429` throttling, and prove `/healthz`, `/readyz` (`200 → 503` drain), and Prometheus `/metrics` over live ephemeral `:0` loopback TCP sockets (`rest-api-starter/`).
 
 | # | Mission | File | Core Odin Backend & Production Ops Concepts | Est. |
 |---|---|---|---|---|
