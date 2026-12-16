@@ -821,11 +821,18 @@ test_check_mode_rewrite_raylib_and_act5_line_numbers :: proc(t: ^testing.T) {
 	testing.expect_value(t, rw_line_comment, "// import rl \"vendor:raylib\"\n")
 
 	for m in get_all_missions() {
-		if m.act != 5 {
-			continue
-		}
 		starter_lines := strings.split_lines(m.starter_code, alloc)
+		prev_line_num := 0
 		for ml in m.lines {
+			testing.expectf(
+				t,
+				ml.line_num > prev_line_num,
+				"mission %s line_num %d must be strictly increasing (prev=%d)",
+				m.id,
+				ml.line_num,
+				prev_line_num,
+			)
+			prev_line_num = ml.line_num
 			testing.expectf(
 				t,
 				ml.line_num >= 1 && ml.line_num <= len(starter_lines),
@@ -847,4 +854,237 @@ test_check_mode_rewrite_raylib_and_act5_line_numbers :: proc(t: ^testing.T) {
 			}
 		}
 	}
+}
+
+@(private = "file")
+count_backtick_spans :: proc(s: string) -> int {
+	count := 0
+	in_span := false
+	for i := 0; i < len(s); i += 1 {
+		if s[i] == '`' {
+			if in_span {
+				count += 1
+				in_span = false
+			} else {
+				in_span = true
+			}
+		}
+	}
+	return count
+}
+
+@(private = "file")
+braces_are_balanced :: proc(src: string) -> bool {
+	depth := 0
+	rest := src
+	for line in strings.split_lines_iterator(&rest) {
+		in_dq := false
+		in_bq := false
+		in_sq := false
+		i := 0
+		for i < len(line) {
+			ch := line[i]
+			if in_dq {
+				if ch == '\\' && i + 1 < len(line) {
+					i += 2
+					continue
+				}
+				if ch == '"' {
+					in_dq = false
+				}
+				i += 1
+				continue
+			}
+			if in_bq {
+				if ch == '`' {
+					in_bq = false
+				}
+				i += 1
+				continue
+			}
+			if in_sq {
+				if ch == '\\' && i + 1 < len(line) {
+					i += 2
+					continue
+				}
+				if ch == '\'' {
+					in_sq = false
+				}
+				i += 1
+				continue
+			}
+			if ch == '"' {
+				in_dq = true
+			} else if ch == '`' {
+				in_bq = true
+			} else if ch == '\'' {
+				in_sq = true
+			} else if ch == '/' && i + 1 < len(line) && line[i + 1] == '/' {
+				break
+			} else if ch == '{' {
+				depth += 1
+			} else if ch == '}' {
+				depth -= 1
+				if depth < 0 {
+					return false
+				}
+			}
+			i += 1
+		}
+	}
+	return depth == 0
+}
+
+@(test)
+test_provided_types_harness_entry_and_pedagogy :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	tracked := mem.tracking_allocator(&track)
+	defer {
+		testing.expect_value(t, len(track.allocation_map), 0)
+		testing.expect_value(t, len(track.bad_free_array), 0)
+		mem.tracking_allocator_destroy(&track)
+	}
+
+	payload := build_missions_payload(tracked)
+	defer {
+		for m in payload.missions {
+			delete(m.harness_entry, tracked)
+		}
+		delete(payload.missions, tracked)
+		delete(payload.beats, tracked)
+	}
+
+	testing.expect_value(t, len(payload.missions), 27)
+
+	has_bench_state := proc(num: int) -> bool {
+		switch num {
+		case 4, 5, 6, 10, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24, 25, 26, 27:
+			return true
+		}
+		return false
+	}
+
+	provided_count := 0
+	harness_count := 0
+	for m in payload.missions {
+		if has_bench_state(m.number) {
+			testing.expectf(t, len(m.provided_types) > 0, "M%d (%s) must expose non-empty provided_types", m.number, m.id)
+			provided_count += 1
+		} else {
+			testing.expectf(t, len(m.provided_types) == 0, "M%d (%s) should not expose provided_types", m.number, m.id)
+		}
+
+		if m.harness_mode == .Tracking_Harness {
+			harness_count += 1
+			testing.expectf(t, len(m.harness_entry) > 0, "M%d (%s) must expose non-empty harness_entry", m.number, m.id)
+			testing.expectf(t, strings.contains(m.harness_entry, "main :: proc()"), "M%d harness_entry must contain main :: proc()", m.number)
+			testing.expectf(t, !strings.contains(m.harness_entry, "__NONCE__"), "M%d harness_entry must not leak __NONCE__", m.number)
+			testing.expectf(t, !strings.contains(m.harness_entry, "@@CATBOT_EVENT"), "M%d harness_entry must not leak @@CATBOT_EVENT", m.number)
+			testing.expectf(t, !strings.contains(m.harness_entry, "Bench_M"), "M%d harness_entry must not leak Bench_M", m.number)
+			testing.expectf(t, !strings.contains(m.harness_entry, "./mock_rl"), "M%d harness_entry must rewrite ./mock_rl", m.number)
+			testing.expectf(t, !strings.contains(m.harness_entry, "mock_state"), "M%d harness_entry must not leak mock_state", m.number)
+			testing.expectf(t, braces_are_balanced(m.harness_entry), "M%d harness_entry must have balanced braces", m.number)
+			testing.expectf(t, len(m.harness_note) > 0, "M%d (%s) must expose harness_note", m.number, m.id)
+		} else {
+			testing.expectf(t, len(m.harness_entry) == 0, "M%d (%s) should have empty harness_entry", m.number, m.id)
+		}
+
+		if m.number == 7 {
+			testing.expect(t, len(m.provided_types) == 0, "M7 must have empty provided_types")
+			testing.expect(t, len(m.harness_entry) == 0, "M7 must have empty harness_entry")
+			testing.expect(t, len(m.harness_note) == 0, "M7 must have empty harness_note")
+		}
+		if m.number == 1 {
+			testing.expect(t, len(m.harness_note) == 0, "M1 must have empty harness_note")
+		}
+		if m.number == 4 {
+			testing.expect(t, len(m.harness_note) > 0, "M4 must have non-empty harness_note")
+		}
+
+		if m.number == 14 {
+			testing.expect(t, strings.contains(m.harness_entry, `import "core:encoding/json"`), "M14 harness_entry must keep json import for json.unmarshal")
+			testing.expect(t, !strings.contains(m.harness_entry, `import "core:fmt"`), "M14 harness_entry must strip unused fmt import")
+			testing.expect(t, strings.contains(m.harness_entry, `import rl "vendor:raylib"`), "M14 harness_entry must rewrite raylib import")
+		}
+		if m.number == 23 || m.number == 27 {
+			testing.expect(t, strings.contains(m.harness_entry, `import "core:fmt"`), "M23/M27 harness_entry must keep fmt import for fmt.tprintf")
+			testing.expect(t, !strings.contains(m.harness_entry, `import "core:encoding/json"`), "M23/M27 harness_entry must strip unused json import")
+		}
+		if m.number == 6 || m.number == 11 {
+			testing.expect(t, !strings.contains(m.harness_entry, `import "core:encoding/json"`), "M6/M11 harness_entry must strip unused json import even when comment mentions json.marshal")
+		}
+		if m.number == 19 {
+			testing.expect(t, strings.contains(m.harness_entry, "run_pipe_watched"), "M19 harness_entry must keep helper proc run_pipe_watched")
+			testing.expect(t, strings.contains(m.harness_entry, "os.exit(0)"), "M19 harness_entry must keep os.exit(0)")
+		}
+		if m.number == 22 {
+			testing.expect(t, strings.contains(m.harness_entry, "transfer_worker"), "M22 harness_entry must keep transfer_worker")
+			testing.expect(t, strings.contains(m.harness_entry, "flood_worker"), "M22 harness_entry must keep flood_worker")
+			testing.expect(t, strings.contains(m.harness_entry, "os.exit(0)"), "M22 harness_entry must keep os.exit(0)")
+		}
+		if m.number == 27 {
+			testing.expect(t, strings.contains(m.harness_entry, "mini_server_proc"), "M27 harness_entry must keep mini_server_proc")
+		}
+	}
+	testing.expect_value(t, provided_count, 18)
+	testing.expect_value(t, harness_count, 24)
+
+	// M2 pedagogy checks
+	m2 := payload.missions[1]
+	testing.expect(t, strings.contains(m2.starter_code, "total := fuel + coins"), "M2 starter must contain total := fuel + coins")
+	testing.expect_value(t, len(m2.lines), 10)
+	if len(m2.lines) >= 5 {
+		testing.expect(t, count_backtick_spans(m2.lines[1].plain_english) >= 2, "M2 step 2 must keep >=2 inline glossary tokens")
+		testing.expect(t, strings.contains(m2.lines[2].plain_english, "proc"), "M2 step 3 must mention proc")
+		testing.expect_value(t, m2.lines[4].line_num, 7)
+		testing.expect_value(t, m2.lines[4].text, "\tfuel = 8 + empty_cubby")
+		testing.expect(t, strings.contains(m2.lines[4].plain_english, "named return"), "M2 L7 must mention named return")
+	}
+	testing.expect(t, strings.contains(m2.goal_summary, "88/100"), "M2 goal_summary must contain 88/100")
+	testing.expect(t, strings.contains(m2.goal_summary, "Edit & Run"), "M2 goal_summary must contain Edit & Run")
+	testing.expectf(t, len(m2.goal_summary) <= 115, "M2 goal_summary must be <= 115 chars (got %d)", len(m2.goal_summary))
+
+	// M25 valid Odin prose checks
+	m25 := payload.missions[24]
+	testing.expect(t, !strings.contains(m25.goal_summary, "2..=24"), "M25 goal_summary must not use 2..=24")
+	testing.expect(t, !strings.contains(m25.goal_summary, "in 2..=24"), "M25 goal_summary must not use in 2..=24")
+	testing.expect(t, !strings.contains(m25.goal_summary, `in {"catbot86"`), "M25 goal_summary must not use in {\"catbot86\"")
+	for ml in m25.lines {
+		testing.expect(t, !strings.contains(ml.plain_english, "in 2..=24"), "M25 lines must not use in 2..=24")
+		testing.expect(t, !strings.contains(ml.plain_english, `in {"catbot86"`), "M25 lines must not use in {\"catbot86\"")
+		testing.expect(t, !strings.contains(ml.plain_english, "2..=24"), "M25 lines must not use 2..=24")
+	}
+
+	// M26 prose checks
+	m26 := payload.missions[25]
+	m26_has_math := false
+	m26_has_transmute := false
+	m26_has_bucket := false
+	for ml in m26.lines {
+		if strings.contains(ml.plain_english, "core:math") {
+			m26_has_math = true
+		}
+		if strings.contains(ml.plain_english, "transmute") {
+			m26_has_transmute = true
+		}
+		if strings.contains(ml.plain_english, "Token_Bucket") {
+			m26_has_bucket = true
+		}
+	}
+	testing.expect(t, m26_has_math, "M26 lines must mention core:math")
+	testing.expect(t, m26_has_transmute, "M26 lines must mention transmute")
+	testing.expect(t, m26_has_bucket, "M26 lines must mention Token_Bucket")
+
+	// M27 raw backtick string prose check (double-backtick Markdown)
+	m27 := payload.missions[26]
+	m27_has_raw_str := false
+	for ml in m27.lines {
+		if strings.contains(ml.plain_english, "`` `{\"status\":\"draining\"}` ``") {
+			m27_has_raw_str = true
+		}
+	}
+	testing.expect(t, m27_has_raw_str, "M27 lines must mention raw backtick string using double-backtick Markdown")
 }

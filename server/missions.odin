@@ -55,9 +55,13 @@ Mission_Spec :: struct {
 	uses_mock_rl:  bool           `json:"usesMockRl"`,
 	can_launch_rl: bool           `json:"canLaunchRaylib"`,
 	launch_kind:   string         `json:"launchKind"`,
-	goal_summary:  string         `json:"goalSummary"`,
-	stage_hint:    string         `json:"stageHint"`,
-	starter_code:  string         `json:"starterCode"`,
+	goal_summary:     string         `json:"goalSummary"`,
+	stage_hint:       string         `json:"stageHint"`,
+	provided_types:   string         `json:"providedTypes"`,
+	harness_entry:    string         `json:"harnessEntry"`,
+	harness_note:     string         `json:"harnessNote"`,
+	raw_harness_main: string         `json:"-"`,
+	starter_code:     string         `json:"starterCode"`,
 	solution_code: string         `json:"solutionCode"`,
 	lines:         []Mission_Line `json:"lines"`,
 	dares:         []Dare_Preset  `json:"dares"`,
@@ -107,9 +111,14 @@ find_mission :: proc(id: string) -> (Mission_Spec, bool) {
 }
 
 build_missions_payload :: proc(alloc: mem.Allocator) -> Missions_Payload {
-	missions := get_all_missions()
-	beats := make([]Level_Beat, len(missions), alloc)
-	for m, i in missions {
+	src := get_all_missions()
+	missions := make([]Mission_Spec, len(src), alloc)
+	copy(missions, src)
+	beats := make([]Level_Beat, len(src), alloc)
+	for m, i in src {
+		if len(m.raw_harness_main) > 0 {
+			missions[i].harness_entry = sanitize_harness_for_display(m.raw_harness_main, alloc)
+		}
 		beats[i] = m.beat
 	}
 	return Missions_Payload{
@@ -119,6 +128,255 @@ build_missions_payload :: proc(alloc: mem.Allocator) -> Missions_Payload {
 		beats           = beats,
 		blueprints      = get_all_blueprints(),
 	}
+}
+
+@(private = "file")
+strip_line_comment_code :: proc(line: string) -> string {
+	in_dq := false
+	in_bq := false
+	in_sq := false
+	i := 0
+	for i < len(line) {
+		ch := line[i]
+		if in_dq {
+			if ch == '\\' && i + 1 < len(line) {
+				i += 2
+				continue
+			}
+			if ch == '"' {
+				in_dq = false
+			}
+			i += 1
+			continue
+		}
+		if in_bq {
+			if ch == '`' {
+				in_bq = false
+			}
+			i += 1
+			continue
+		}
+		if in_sq {
+			if ch == '\\' && i + 1 < len(line) {
+				i += 2
+				continue
+			}
+			if ch == '\'' {
+				in_sq = false
+			}
+			i += 1
+			continue
+		}
+		if ch == '"' {
+			in_dq = true
+		} else if ch == '`' {
+			in_bq = true
+		} else if ch == '\'' {
+			in_sq = true
+		} else if ch == '/' && i + 1 < len(line) && line[i + 1] == '/' {
+			return line[:i]
+		}
+		i += 1
+	}
+	return line
+}
+
+@(private = "file")
+line_brace_delta :: proc(line: string) -> int {
+	code := strip_line_comment_code(line)
+	delta := 0
+	in_dq := false
+	in_bq := false
+	in_sq := false
+	i := 0
+	for i < len(code) {
+		ch := code[i]
+		if in_dq {
+			if ch == '\\' && i + 1 < len(code) {
+				i += 2
+				continue
+			}
+			if ch == '"' {
+				in_dq = false
+			}
+			i += 1
+			continue
+		}
+		if in_bq {
+			if ch == '`' {
+				in_bq = false
+			}
+			i += 1
+			continue
+		}
+		if in_sq {
+			if ch == '\\' && i + 1 < len(code) {
+				i += 2
+				continue
+			}
+			if ch == '\'' {
+				in_sq = false
+			}
+			i += 1
+			continue
+		}
+		if ch == '"' {
+			in_dq = true
+		} else if ch == '`' {
+			in_bq = true
+		} else if ch == '\'' {
+			in_sq = true
+		} else if ch == '{' {
+			delta += 1
+		} else if ch == '}' {
+			delta -= 1
+		}
+		i += 1
+	}
+	return delta
+}
+
+sanitize_harness_for_display :: proc(raw: string, alloc: mem.Allocator) -> string {
+	if len(raw) == 0 {
+		return ""
+	}
+	lines := strings.split_lines(raw, context.temp_allocator)
+	kept := make([dynamic]string, 0, len(lines), context.temp_allocator)
+
+	i := 0
+	for i < len(lines) {
+		line := lines[i]
+		trimmed := strings.trim_space(line)
+
+		// 1. Strip brace-balanced Bench_M*_Event :: struct { ... } (and preceding @(private = "file"))
+		if strings.has_prefix(trimmed, "Bench_M") && strings.contains(trimmed, "_Event :: struct") {
+			if len(kept) > 0 && strings.trim_space(kept[len(kept) - 1]) == `@(private = "file")` {
+				pop(&kept)
+			}
+			depth := line_brace_delta(line)
+			i += 1
+			for i < len(lines) && depth > 0 {
+				depth += line_brace_delta(lines[i])
+				i += 1
+			}
+			continue
+		}
+
+		// 2. Strip brace-balanced evt := Bench_M*_Event{ ... } + paired json.marshal + @@CATBOT_EVENT block
+		if strings.contains(trimmed, ":= Bench_M") && strings.contains(trimmed, "_Event{") {
+			depth := line_brace_delta(line)
+			i += 1
+			for i < len(lines) && depth > 0 {
+				depth += line_brace_delta(lines[i])
+				i += 1
+			}
+			if i < len(lines) && strings.contains(lines[i], "json.marshal(evt,") {
+				i += 1
+				if i < len(lines) && strings.has_prefix(strings.trim_space(lines[i]), "if ") {
+					block_end := i
+					d := line_brace_delta(lines[block_end])
+					has_catbot := strings.contains(lines[block_end], "@@CATBOT_EVENT")
+					block_end += 1
+					for block_end < len(lines) && d > 0 {
+						if strings.contains(lines[block_end], "@@CATBOT_EVENT") {
+							has_catbot = true
+						}
+						d += line_brace_delta(lines[block_end])
+						block_end += 1
+					}
+					if has_catbot {
+						i = block_end
+					}
+				}
+			}
+			continue
+		}
+
+		// 3. Drop any stray telemetry / mock_state lines if present
+		if strings.contains(trimmed, "@@CATBOT_EVENT") ||
+		   strings.contains(trimmed, "__NONCE__") ||
+		   strings.contains(trimmed, "mock_state") {
+			i += 1
+			continue
+		}
+
+		// 4. Rewrite mock_rl import to vendor:raylib
+		if strings.contains(line, `"./mock_rl"`) {
+			rewritten, _ := strings.replace_all(line, `"./mock_rl"`, `"vendor:raylib"`, context.temp_allocator)
+			append(&kept, rewritten)
+		} else {
+			append(&kept, line)
+		}
+		i += 1
+	}
+
+	// Check whether json. or fmt. are still used in non-import, non-comment code
+	uses_json := false
+	uses_fmt := false
+	for line in kept {
+		t := strings.trim_space(line)
+		if strings.has_prefix(t, "import ") || strings.has_prefix(t, "//") {
+			continue
+		}
+		code := strip_line_comment_code(line)
+		if strings.contains(code, "json.") {
+			uses_json = true
+		}
+		if strings.contains(code, "fmt.") {
+			uses_fmt = true
+		}
+	}
+
+	filtered := make([dynamic]string, 0, len(kept), context.temp_allocator)
+	for line in kept {
+		t := strings.trim_space(line)
+		if !uses_json && t == `import "core:encoding/json"` {
+			continue
+		}
+		if !uses_fmt && t == `import "core:fmt"` {
+			continue
+		}
+		append(&filtered, line)
+	}
+
+	// Collapse consecutive blank lines, trim leading/trailing blank lines,
+	// and drop blank lines immediately preceding a closing brace.
+	cleaned := make([dynamic]string, 0, len(filtered), context.temp_allocator)
+	for line, idx in filtered {
+		is_blank := len(strings.trim_space(line)) == 0
+		if is_blank {
+			if len(cleaned) == 0 {
+				continue
+			}
+			if len(strings.trim_space(cleaned[len(cleaned) - 1])) == 0 {
+				continue
+			}
+			// Look ahead to next non-blank line; if none or it starts with '}', skip this blank line.
+			next_non_blank := ""
+			for j := idx + 1; j < len(filtered); j += 1 {
+				nt := strings.trim_space(filtered[j])
+				if len(nt) > 0 {
+					next_non_blank = nt
+					break
+				}
+			}
+			if len(next_non_blank) == 0 || strings.has_prefix(next_non_blank, "}") {
+				continue
+			}
+			append(&cleaned, "")
+		} else {
+			append(&cleaned, line)
+		}
+	}
+
+	sb := strings.builder_make(alloc)
+	for line, idx in cleaned {
+		if idx > 0 {
+			strings.write_byte(&sb, '\n')
+		}
+		strings.write_string(&sb, line)
+	}
+	return strings.to_string(sb)
 }
 
 @(private = "file")

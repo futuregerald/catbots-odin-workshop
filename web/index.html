@@ -92,6 +92,7 @@
             <span id="file-name">main.odin</span>
           </span>
           <div class="head-actions">
+            <button type="button" class="mini-btn hidden-slot" id="btn-types" title="View sibling package main harness &amp; provided types (T)" aria-expanded="false" aria-controls="types-overlay">Harness</button>
             <button type="button" class="mini-btn hidden-slot" id="btn-reset" title="Restore starter Odin code">Reset</button>
             <button type="button" class="mini-btn" id="btn-check" title="Run odin check without executing">Check</button>
             <button type="button" class="mini-btn" id="btn-expand" title="Expand code space (Cmd/Ctrl+E)" aria-pressed="false">
@@ -136,12 +137,13 @@
         <div class="code-slot" id="code-slot">
           <div class="code-lines" id="code-lines" role="listbox" aria-label="Interactive Odin source lines"></div>
           <div class="editor-wrap">
-            <div class="editor-gutter" id="editor-gutter" aria-hidden="true"></div>
+            <div class="editor-gutter" id="editor-gutter"></div>
             <div class="editor-layers">
               <pre class="code-highlight" id="code-highlight" aria-hidden="true"></pre>
               <textarea
                 class="code-editor"
                 id="code-editor"
+                maxlength="65536"
                 spellcheck="false"
                 autocomplete="off"
                 autocapitalize="off"
@@ -265,6 +267,34 @@
                 <path d="M6 3h7v7M13 3L6.5 9.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="types-overlay" id="types-overlay" role="dialog" aria-labelledby="types-overlay-title" aria-hidden="true">
+        <div class="types-overlay-head">
+          <div class="types-overlay-title-row">
+            <span class="term-code-pill">package main</span>
+            <h3 class="term-overlay-title" id="types-overlay-title">Harness &amp; Provided Types</h3>
+          </div>
+          <div class="types-overlay-head-actions">
+            <button type="button" class="mini-btn" id="btn-copy-types">Copy</button>
+            <button type="button" class="output-close" id="btn-close-types" aria-label="Close harness and types viewer">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="types-overlay-body" id="types-overlay-body">
+          <div class="types-note hidden" id="types-overlay-note"></div>
+          <div class="types-section hidden" id="types-section-state">
+            <div class="term-section-label">Provided Types &amp; Constants (bench_state.odin)</div>
+            <pre class="term-code-pre" id="types-state-code"></pre>
+          </div>
+          <div class="types-section hidden" id="types-section-entry">
+            <div class="term-section-label">Harness Entry Point (bench_main.odin)</div>
+            <pre class="term-code-pre" id="types-entry-code"></pre>
           </div>
         </div>
       </div>
