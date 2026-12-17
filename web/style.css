@@ -409,10 +409,26 @@ a:focus-visible {
   border-color: var(--brass-hi);
 }
 
+#btn-types {
+  width: 72px;
+  justify-content: center;
+  padding: 0 8px;
+}
+
+#btn-reset,
+#btn-check {
+  padding: 0 8px;
+}
+
 #btn-expand {
-  width: 128px;
+  width: 124px;
   justify-content: flex-start;
-  padding-left: 11px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+#btn-expand svg {
+  flex-shrink: 0;
 }
 
 .mini-btn.hidden-slot {
@@ -635,6 +651,10 @@ a:focus-visible {
   background: rgba(200, 141, 61, 0.08);
 }
 
+.cline.user-added {
+  background: rgba(110, 82, 56, 0.06);
+}
+
 .cline.active {
   background: var(--bg-ivory-active);
   border-color: #9C6824;
@@ -719,6 +739,28 @@ a:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
+  cursor: pointer;
+  padding-right: 2px;
+  border-radius: 4px;
+}
+
+.gline:hover {
+  background: rgba(200, 141, 61, 0.14);
+  color: var(--ink-dark);
+}
+
+.gline.active {
+  background: var(--bg-ivory-active);
+  color: var(--ink-dark);
+  font-weight: 800;
+}
+
+.gline.gnote .gnote-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brass);
+  flex-shrink: 0;
 }
 
 .gline.gerr {
@@ -1331,6 +1373,103 @@ a:focus-visible {
 
 .term-docs-link {
   text-decoration: none;
+}
+
+/* ==================== HARNESS & PROVIDED TYPES OVERLAY (CLS = 0) ==================== */
+
+.types-overlay {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 234px;
+  max-height: calc(100% - 246px);
+  background: #221917;
+  color: var(--ink-warm);
+  border: 1.5px solid var(--border-brass);
+  border-radius: 10px;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  z-index: 23;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 10px, 0);
+  transition: opacity 0.16s, transform 0.18s cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+.types-overlay.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+
+.types-overlay-head {
+  min-height: 50px;
+  flex-shrink: 0;
+  padding: 7px 10px 7px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #2D211D;
+  border-bottom: 1px solid var(--border-bronze);
+  border-radius: 9px 9px 0 0;
+}
+
+.types-overlay-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.types-overlay-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.types-overlay-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.types-note {
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: #2B211D;
+  border: 1px solid var(--border-bronze);
+  font-size: 12.4px;
+  line-height: 1.48;
+  color: var(--ink-warm);
+  text-wrap: pretty;
+}
+
+.types-note code {
+  font-family: var(--font-mono);
+  font-size: 11.4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #3F3026;
+  color: #F8D189;
+}
+
+.types-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.types-note.hidden,
+.types-section.hidden {
+  display: none;
 }
 
 /* Kenji Warm Guided Walkthrough Strip (fixed 226px reserve for CLS = 0) */

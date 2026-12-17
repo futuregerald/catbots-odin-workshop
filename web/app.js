@@ -6,6 +6,7 @@ import {
   getTermById,
   resolveInlineTermId,
 } from '/glossary.js';
+import { alignAnnotationsToBuffer } from '/live_explain.js';
 import { BrassDioramaStage } from '/stage.js';
 
 const STORAGE_KEY = 'odin_lab_state_v1';
@@ -86,16 +87,113 @@ function safeDocsUrl(url) {
     : 'https://odin-lang.org/docs/overview/';
 }
 
+function renderCodeSpan(inner, interactive) {
+  if (interactive) {
+    const termId = resolveInlineTermId(inner);
+    if (termId) {
+      return `<span class="term-inline" role="button" tabindex="0" data-term-id="${escapeHtml(termId)}" title="Click to explain ${inner}">${inner}</span>`;
+    }
+  }
+  return `<code>${inner}</code>`;
+}
+
 function formatInlineCode(text, interactive = true) {
-  return escapeHtml(text).replace(/`([^`]+)`/g, (_match, inner) => {
-    if (interactive) {
-      const termId = resolveInlineTermId(inner);
-      if (termId) {
-        return `<span class="term-inline" role="button" tabindex="0" data-term-id="${termId}" title="Click to explain ${inner}">${inner}</span>`;
+  const escaped = escapeHtml(text);
+  const len = escaped.length;
+  const tokens = [];
+  let i = 0;
+  let textStart = 0;
+  let noMoreDouble = false;
+  let noMoreSingle = false;
+
+  const flushText = (end) => {
+    if (end > textStart) {
+      tokens.push({ type: 'text', val: escaped.slice(textStart, end) });
+    }
+  };
+
+  while (i < len) {
+    if (escaped.charCodeAt(i) === 96) {
+      if (!noMoreDouble && i + 1 < len && escaped.charCodeAt(i + 1) === 96) {
+        const close = escaped.indexOf('``', i + 2);
+        if (close === -1) {
+          noMoreDouble = true;
+          i += 2;
+          continue;
+        }
+        const inner = escaped.slice(i + 2, close).trim();
+        if (inner.length > 0) {
+          flushText(i);
+          tokens.push({ type: 'code', html: renderCodeSpan(inner, interactive) });
+          i = close + 2;
+          textStart = i;
+          continue;
+        }
+        i = close + 2;
+        continue;
+      }
+      if (!noMoreSingle) {
+        const close = escaped.indexOf('`', i + 1);
+        if (close === -1) {
+          noMoreSingle = true;
+          i += 1;
+          continue;
+        }
+        if (close > i + 1) {
+          flushText(i);
+          const inner = escaped.slice(i + 1, close);
+          tokens.push({ type: 'code', html: renderCodeSpan(inner, interactive) });
+          i = close + 1;
+          textStart = i;
+          continue;
+        }
       }
     }
-    return `<code>${inner}</code>`;
-  });
+    i += 1;
+  }
+  flushText(len);
+
+  // Strictly linear O(N) **bold** pass across text & code tokens without string sentinel placeholders
+  const out = [];
+  let pendingOpenIdx = -1;
+  for (const tok of tokens) {
+    if (tok.type === 'code') {
+      out.push(tok.html);
+      continue;
+    }
+    const s = tok.val;
+    let p = 0;
+    let segStart = 0;
+    while (p < s.length) {
+      const ch = s.charCodeAt(p);
+      if (ch === 10) {
+        if (p > segStart) out.push(s.slice(segStart, p));
+        pendingOpenIdx = -1;
+        out.push('\n');
+        p += 1;
+        segStart = p;
+      } else if (ch === 42 && p + 1 < s.length && s.charCodeAt(p + 1) === 42) {
+        if (p > segStart) out.push(s.slice(segStart, p));
+        if (pendingOpenIdx === -1) {
+          pendingOpenIdx = out.length;
+          out.push('**');
+        } else if (out.length > pendingOpenIdx + 1) {
+          out[pendingOpenIdx] = '<strong>';
+          out.push('</strong>');
+          pendingOpenIdx = -1;
+        } else {
+          out.push('**');
+          pendingOpenIdx = -1;
+        }
+        p += 2;
+        segStart = p;
+      } else {
+        p += 1;
+      }
+    }
+    if (segStart < s.length) out.push(s.slice(segStart));
+  }
+  return out.join('');
 }
 
 // Fast, accurate Odin syntax highlighter (keywords, directives, attributes, types, strings, numbers, comments)
@@ -122,7 +220,7 @@ function highlightOdinLine(line) {
 
   const out = [];
   const re =
-    /("(?:[^"\\]|\\.)*"|`[^`]*`)|(#\w+|@\([^)]*\))|\b(package|import|proc|struct|enum|union|bit_set|distinct|for|in|not_in|if|else|switch|case|return|defer|break|continue|when|or_return|or_else|map|dynamic|context)\b|\b(bool|string|cstring|int|uint|i32|u32|i64|u64|u8|f32|f64|byte|any|nil|true|false)\b|(-?\b\d+(?:_\d+)*(?:\.\d+)?\b)|([A-Za-z_]\w*)(?=\s*(?:::|\())/g;
+    /("(?:[^"\\]|\\.)*"|`[^`]*`)|(#\w+|@\([^)]*\))|\b(package|import|proc|struct|enum|union|bit_set|distinct|for|in|not_in|if|else|switch|case|return|defer|break|continue|when|or_return|or_else|map|dynamic|context)\b|\b(bool|string|cstring|int|uint|i32|u32|i64|u64|u8|f32|f64|byte|any|nil|true|false)\b|(-?\b\d+(?:_\d+)*(?:\.\d+)?\b)|\b([A-Za-z_]\w*)\b(?=\s*(?:::|\())/g;
   let last = 0;
   let m;
   while ((m = re.exec(code)) !== null) {
@@ -170,13 +268,17 @@ const state = {
   tab: 'discover', // discover | edit
   selectedLine: -1,
   walkthroughIndex: 0, // 0..N-1 for guided line walkthrough, -1 for Goal
+  walkthroughMode: 'step', // 'step' | 'goal' | 'custom'
+  liveAlign: { byCurrentLine: new Map(), steps: [], starterLines: new Set(), totalLines: 0 },
   kenjiRawText: '',
   compareOpen: false,
   activeTermId: null,
+  typesOpen: false,
   manualCategory: 'All',
   manualQuery: '',
   manualHighlightId: null,
   codes: saved.codes || {},
+  preDareCodes: {},
   completed: saved.completed || {},
   quirks: Array.isArray(saved.quirks) ? saved.quirks : [],
   splitPct: typeof saved.splitPct === 'number' ? Math.max(MIN_SPLIT_PCT, Math.min(MAX_SPLIT_PCT, saved.splitPct)) : DEFAULT_SPLIT_PCT,
@@ -200,6 +302,7 @@ const state = {
 window.__GA__ = {
   version: 1,
   phase: () => state.missionId,
+  m2Bounds: () => (stage ? stage.getM2LayoutBounds() : null),
 };
 
 const audio = new BrassAudio();
@@ -233,6 +336,16 @@ function currentCode() {
   const m = activeMission();
   if (!m) return '';
   return state.codes[m.id] !== undefined ? state.codes[m.id] : m.starterCode;
+}
+
+function refreshLiveAlignment() {
+  const m = activeMission();
+  if (!m) {
+    state.liveAlign = { byCurrentLine: new Map(), steps: [], starterLines: new Set(), totalLines: 0 };
+    return state.liveAlign;
+  }
+  state.liveAlign = alignAnnotationsToBuffer(m.starterCode || '', currentCode(), m.lines || []);
+  return state.liveAlign;
 }
 
 /* ==================== CLS = 0 SPLIT BENCH ENGINE ==================== */
@@ -333,6 +446,7 @@ function updateStepIndicator() {
 
 function setTab(tabName, focusEditor = false) {
   state.tab = tabName;
+  refreshLiveAlignment();
   const editing = tabName === 'edit';
   $('code-slot').classList.toggle('editing', editing);
   $('tab-discover').classList.toggle('active', !editing);
@@ -367,30 +481,50 @@ function errorMapByLine() {
   return map;
 }
 
+function isStructuralLine(rawLine) {
+  const trimmed = String(rawLine || '').trim();
+  return (
+    !trimmed ||
+    trimmed === '{' ||
+    trimmed === '}' ||
+    trimmed === '},' ||
+    trimmed === ')' ||
+    trimmed === '),' ||
+    trimmed.startsWith('//')
+  );
+}
+
 function renderDiscoverLines() {
   const m = activeMission();
   if (!m) return;
-  const lines = currentCode().split('\n');
-  const noteByLine = new Map((m.lines || []).map((ln) => [ln.lineNum, ln]));
+  const code = currentCode();
+  const lines = code.split('\n');
+  const byLine = (state.liveAlign && state.liveAlign.byCurrentLine) || new Map();
+  const starterLines = (state.liveAlign && state.liveAlign.starterLines) || null;
   const errMap = errorMapByLine();
   const container = $('code-lines');
   container.innerHTML = '';
 
   lines.forEach((rawLine, idx) => {
     const lineNum = idx + 1;
-    const note = noteByLine.get(lineNum);
+    const bound = byLine.get(lineNum);
     const errs = errMap.get(lineNum);
     const row = document.createElement('div');
     row.className = 'cline';
     row.setAttribute('role', 'option');
     row.setAttribute('tabindex', '0');
-    if (note) row.classList.add('has-note');
+    row.dataset.line = String(lineNum);
+    if (bound) {
+      row.classList.add('has-note');
+    } else if (!isStructuralLine(rawLine) && !(starterLines && starterLines.has(lineNum))) {
+      row.classList.add('user-added');
+    }
     if (state.selectedLine === lineNum) row.classList.add('active');
     if (errs) row.classList.add('has-error');
 
     const dotHtml = errs
       ? '<span class="err-dot" title="Compiler diagnostic on this line"></span>'
-      : note
+      : bound
         ? '<span class="note-dot" title="Click to inspect on bench"></span>'
         : '';
 
@@ -399,6 +533,7 @@ function renderDiscoverLines() {
     row.addEventListener('dblclick', () => {
       setTab('edit', true);
       jumpEditorToLine(lineNum);
+      syncEditorCursorExplanation(false);
     });
     row.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') {
@@ -408,16 +543,34 @@ function renderDiscoverLines() {
         !ev.metaKey &&
         !ev.ctrlKey &&
         !ev.altKey &&
-        (ev.key === 'Backspace' || ev.key === 'Delete' || (ev.key.length === 1 && !['m', 'g', 's', 'd'].includes(ev.key.toLowerCase())))
+        (ev.key === 'Backspace' || ev.key === 'Delete' || (ev.key.length === 1 && !['m', 'g', 's', 'd', 't'].includes(ev.key.toLowerCase())))
       ) {
         ev.preventDefault();
         setTab('edit', true);
         jumpEditorToLine(lineNum);
+        syncEditorCursorExplanation(false);
         audio.click();
       }
     });
     container.appendChild(row);
   });
+}
+
+function setEditorCodePreservingUndo(code) {
+  const ta = $('code-editor');
+  if (!ta || ta.value === code) return;
+  ta.focus({ preventScroll: true });
+  ta.select();
+  let inserted = false;
+  try {
+    inserted = document.execCommand('insertText', false, code);
+  } catch {
+    inserted = false;
+  }
+  if (!inserted || ta.value !== code) {
+    ta.value = code;
+  }
+  ta.setSelectionRange(0, 0);
 }
 
 function renderEditorLayer() {
@@ -427,18 +580,44 @@ function renderEditorLayer() {
   $('code-highlight').innerHTML = highlightOdinBlock(code);
 
   const errMap = errorMapByLine();
+  const byLine = (state.liveAlign && state.liveAlign.byCurrentLine) || new Map();
   const lineCount = Math.max(1, code.split('\n').length);
   const gutter = $('editor-gutter');
   let html = '';
   for (let i = 1; i <= lineCount; i++) {
     const hasErr = errMap.has(i);
-    html += hasErr
-      ? `<div class="gline gerr" data-line="${i}" title="Click to view Odin error"><span class="err-dot"></span>${i}</div>`
-      : `<div class="gline">${i}</div>`;
+    const hasNote = byLine.has(i);
+    const activeCls = state.selectedLine === i ? ' active' : '';
+    if (hasErr) {
+      html += `<div class="gline gerr${activeCls}" data-line="${i}" title="Click to view Odin error"><span class="err-dot"></span>${i}</div>`;
+    } else if (hasNote) {
+      html += `<div class="gline gnote${activeCls}" data-line="${i}" title="Click to explain line ${i}"><span class="gnote-dot"></span>${i}</div>`;
+    } else {
+      html += `<div class="gline${activeCls}" data-line="${i}" title="Click to jump to line ${i}">${i}</div>`;
+    }
   }
   gutter.innerHTML = html;
   syncEditorScroll();
   updateResetVisibility();
+}
+
+function updateEditorGutterActive(lineNum) {
+  const gutter = $('editor-gutter');
+  if (!gutter) return;
+  gutter.querySelectorAll('.gline').forEach((el) => {
+    el.classList.toggle('active', Number(el.dataset.line) === lineNum);
+  });
+}
+
+function getCursorLine(ta) {
+  if (!ta) return 1;
+  const pos = typeof ta.selectionStart === 'number' ? ta.selectionStart : 0;
+  const before = ta.value.slice(0, pos);
+  let line = 1;
+  for (let i = 0; i < before.length; i++) {
+    if (before.charCodeAt(i) === 10) line += 1;
+  }
+  return line;
 }
 
 function syncEditorScroll() {
@@ -501,25 +680,39 @@ function renderObjectiveBar() {
 }
 
 function updateStepperUI() {
-  const m = activeMission();
-  const lines = (m && m.lines) || [];
-  const total = lines.length;
+  const steps = (state.liveAlign && state.liveAlign.steps) || [];
+  const total = steps.length;
+  const mode = state.walkthroughMode;
+  const onGoal = mode === 'goal' || total === 0;
+  const onCustom = mode === 'custom' && total > 0;
   const idx = state.walkthroughIndex;
-  const onGoal = idx < 0 || total === 0;
-  const onLastLine = !onGoal && total > 0 && idx >= total - 1;
+  const onLastLine = mode === 'step' && total > 0 && idx >= total - 1;
 
   const prevBtn = $('btn-step-prev');
   const nextBtn = $('btn-step-next');
   const goalBtn = $('btn-step-goal');
   const posEl = $('step-pos');
 
-  if (prevBtn) prevBtn.disabled = total === 0 || (!onGoal && idx <= 0);
+  if (prevBtn) {
+    if (total === 0) {
+      prevBtn.disabled = true;
+    } else if (onCustom) {
+      prevBtn.disabled = !steps.some((st) => st.currentLineNum < state.selectedLine);
+    } else {
+      prevBtn.disabled = !onGoal && idx <= 0;
+    }
+  }
   if (nextBtn) {
     nextBtn.disabled = total === 0;
     nextBtn.classList.toggle('edit-handoff', onLastLine);
     if (onLastLine) {
-      nextBtn.textContent = 'Edit Code →';
-      nextBtn.setAttribute('aria-label', 'Switch to 2 Edit and Run to edit code');
+      if (state.tab === 'edit') {
+        nextBtn.textContent = 'Run Code →';
+        nextBtn.setAttribute('aria-label', 'Compile and run your Odin code');
+      } else {
+        nextBtn.textContent = 'Edit Code →';
+        nextBtn.setAttribute('aria-label', 'Switch to 2 Edit and Run to edit code');
+      }
     } else {
       nextBtn.textContent = 'Next →';
       nextBtn.setAttribute('aria-label', 'Next guided line');
@@ -530,25 +723,39 @@ function updateStepperUI() {
     goalBtn.setAttribute('aria-pressed', onGoal ? 'true' : 'false');
   }
   if (posEl) {
-    posEl.textContent = onGoal ? `Goal` : `Line ${idx + 1}/${total}`;
+    if (onGoal) {
+      posEl.textContent = 'Goal';
+    } else if (onCustom) {
+      posEl.textContent = `L${state.selectedLine > 0 ? state.selectedLine : 1}`;
+    } else {
+      posEl.textContent = `Line ${idx + 1}/${total}`;
+    }
   }
 }
 
 function showWalkthroughStep(index, playSound = false) {
   const m = activeMission();
   if (!m) return;
-  const lines = m.lines || [];
-  if (lines.length === 0) {
+  const steps = (state.liveAlign && state.liveAlign.steps) || [];
+  if (steps.length === 0) {
     showMissionGoal(playSound);
     return;
   }
-  const clamped = Math.max(0, Math.min(lines.length - 1, index));
-  const note = lines[clamped];
+  const clamped = Math.max(0, Math.min(steps.length - 1, index));
+  const bound = steps[clamped];
+  state.walkthroughMode = 'step';
   state.walkthroughIndex = clamped;
-  state.selectedLine = note.lineNum;
-  renderDiscoverLines();
-  stage.highlightToy(note.toyId);
-  setKenjiSpeech(note.plainEnglish, `L${note.lineNum} · ${m.badge}`, note.compareBridge || '');
+  state.selectedLine = bound.currentLineNum;
+  if (state.tab === 'edit') {
+    jumpEditorToLine(bound.currentLineNum);
+    updateEditorGutterActive(bound.currentLineNum);
+  } else {
+    renderDiscoverLines();
+    const activeRow = $('code-lines').querySelector('.cline.active');
+    if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+  }
+  stage.highlightToy(bound.note.toyId);
+  setKenjiSpeech(bound.renderedEnglish, `L${bound.currentLineNum} · ${m.badge}`, bound.compareBridge || '');
   updateStepperUI();
   if (playSound) audio.click();
 }
@@ -556,24 +763,87 @@ function showWalkthroughStep(index, playSound = false) {
 function showMissionGoal(playSound = false) {
   const m = activeMission();
   if (!m) return;
+  state.walkthroughMode = 'goal';
   state.walkthroughIndex = -1;
   state.selectedLine = -1;
-  renderDiscoverLines();
-  const firstBridge = m.lines && m.lines[0] ? m.lines[0].compareBridge || '' : '';
+  if (state.tab === 'edit') {
+    updateEditorGutterActive(-1);
+  } else {
+    renderDiscoverLines();
+  }
+  const steps = (state.liveAlign && state.liveAlign.steps) || [];
+  const firstBridge = steps[0] ? steps[0].compareBridge || '' : m.lines && m.lines[0] ? m.lines[0].compareBridge || '' : '';
   setKenjiSpeech(m.goalSummary, m.badge, firstBridge);
   updateStepperUI();
   if (playSound) audio.click();
+}
+
+function explainUnannotatedLine(lineNum, rawLine, playSound = false) {
+  state.walkthroughMode = 'custom';
+  state.selectedLine = lineNum;
+  stage.highlightToy(null);
+  const isStructural = isStructuralLine(rawLine);
+  const isStarterLine = !!(state.liveAlign && state.liveAlign.starterLines && state.liveAlign.starterLines.has(lineNum));
+  let badge;
+  let msg;
+  if (isStructural) {
+    badge = `L${lineNum}`;
+    msg = `Line ${lineNum} — blank or structural line. Move to a dotted line or press ← Prev / Next → to walk the lesson.`;
+  } else if (isStarterLine) {
+    badge = `L${lineNum}`;
+    msg = `Line ${lineNum} — supporting starter code. Move to a dotted line or press ← Prev / Next → to walk the lesson.`;
+  } else {
+    badge = `Custom L${lineNum}`;
+    msg = `Custom line (L${lineNum}) — your own Odin code outside the starter walkthrough. Press RUN to test it with the real Odin compiler!`;
+  }
+  setKenjiSpeech(msg, badge, '');
+  updateStepperUI();
+  if (playSound) audio.click();
+}
+
+function syncEditorCursorExplanation(playSound = false) {
+  if (state.tab !== 'edit') return;
+  const m = activeMission();
+  const ta = $('code-editor');
+  if (!m || !ta) return;
+
+  const lineNum = getCursorLine(ta);
+  state.selectedLine = lineNum;
+  updateEditorGutterActive(lineNum);
+
+  const errs = errorMapByLine().get(lineNum);
+  if (errs && errs.length > 0) {
+    state.walkthroughMode = 'custom';
+    const d = errs[0];
+    setKenjiSpeech(`Line ${lineNum}: ${d.tip || d.message}`, `Error L${lineNum}`, '');
+    updateStepperUI();
+    if (playSound) audio.click();
+    return;
+  }
+
+  const bound = state.liveAlign && state.liveAlign.byCurrentLine.get(lineNum);
+  if (bound) {
+    state.walkthroughMode = 'step';
+    state.walkthroughIndex = bound.stepIndex;
+    stage.highlightToy(bound.note.toyId);
+    setKenjiSpeech(bound.renderedEnglish, `L${lineNum} · ${m.badge}`, bound.compareBridge || '');
+    updateStepperUI();
+    if (playSound) audio.click();
+    return;
+  }
+
+  const lines = ta.value.split('\n');
+  explainUnannotatedLine(lineNum, lines[lineNum - 1] || '', playSound);
 }
 
 function selectDiscoverLine(lineNum) {
   const m = activeMission();
   if (!m) return;
   state.selectedLine = lineNum;
-  const lines = m.lines || [];
-  const exactIdx = lines.findIndex((ln) => ln.lineNum === lineNum);
 
   const errs = errorMapByLine().get(lineNum);
   if (errs && errs.length > 0) {
+    state.walkthroughMode = 'custom';
     renderDiscoverLines();
     const d = errs[0];
     setKenjiSpeech(`Line ${lineNum}: ${d.tip || d.message}`, `Error L${lineNum}`, '');
@@ -583,33 +853,19 @@ function selectDiscoverLine(lineNum) {
     return;
   }
 
-  if (exactIdx >= 0) {
-    showWalkthroughStep(exactIdx, true);
+  const bound = state.liveAlign && state.liveAlign.byCurrentLine.get(lineNum);
+  if (bound) {
+    showWalkthroughStep(bound.stepIndex, true);
     return;
   }
 
-  // Nearest annotated line fallback
-  if (lines.length > 0) {
-    let bestIdx = 0;
-    let bestDist = Math.abs(lines[0].lineNum - lineNum);
-    for (let i = 1; i < lines.length; i++) {
-      const dist = Math.abs(lines[i].lineNum - lineNum);
-      if (dist < bestDist) {
-        bestIdx = i;
-        bestDist = dist;
-      }
-    }
-    state.walkthroughIndex = bestIdx;
-    renderDiscoverLines();
-    const best = lines[bestIdx];
-    stage.highlightToy(best.toyId);
-    setKenjiSpeech(best.plainEnglish, `Line ${lineNum}`, best.compareBridge || '');
-    updateStepperUI();
-    audio.click();
-  }
+  // Strict non-match guarantee: never assign a neighbor annotation to user-added or unannotated lines
+  const lines = currentCode().split('\n');
+  explainUnannotatedLine(lineNum, lines[lineNum - 1] || '', true);
+  renderDiscoverLines();
 }
 
-/* ==================== KENJI GUIDE, KEY TERMS & BRASS TERM EXPLAINER ==================== */
+/* ==================== KENJI GUIDE, KEY TERMS, HARNESS & BRASS TERM EXPLAINER ==================== */
 
 function setKenjiSpeech(text, badge, compareBridge = null) {
   state.kenjiRawText = text;
@@ -625,6 +881,80 @@ function setKenjiSpeech(text, badge, compareBridge = null) {
     cmp.classList.remove('hidden');
   } else {
     cmp.classList.add('hidden');
+  }
+}
+
+function hasMissionHarness(m) {
+  return !!(
+    m &&
+    ((typeof m.providedTypes === 'string' && m.providedTypes.trim().length > 0) ||
+      (typeof m.harnessEntry === 'string' && m.harnessEntry.trim().length > 0))
+  );
+}
+
+function updateTypesButtonVisibility() {
+  const btn = $('btn-types');
+  if (!btn) return;
+  btn.classList.toggle('hidden-slot', !hasMissionHarness(activeMission()));
+}
+
+function renderTypesOverlay() {
+  const m = activeMission();
+  if (!m) return;
+  const hasState = typeof m.providedTypes === 'string' && m.providedTypes.trim().length > 0;
+  const hasEntry = typeof m.harnessEntry === 'string' && m.harnessEntry.trim().length > 0;
+  const hasNote = typeof m.harnessNote === 'string' && m.harnessNote.trim().length > 0;
+
+  const titleEl = $('types-overlay-title');
+  if (titleEl) {
+    if (hasState && hasEntry) titleEl.textContent = `M${m.number} · Harness & Provided Types`;
+    else if (hasState) titleEl.textContent = `M${m.number} · Provided Types`;
+    else titleEl.textContent = `M${m.number} · Harness Entry Point`;
+  }
+
+  const noteEl = $('types-overlay-note');
+  if (noteEl) {
+    noteEl.classList.toggle('hidden', !hasNote);
+    if (hasNote) noteEl.innerHTML = formatInlineCode(m.harnessNote, true);
+  }
+
+  const secState = $('types-section-state');
+  if (secState) {
+    secState.classList.toggle('hidden', !hasState);
+    if (hasState) $('types-state-code').innerHTML = highlightOdinBlock(m.providedTypes);
+  }
+
+  const secEntry = $('types-section-entry');
+  if (secEntry) {
+    secEntry.classList.toggle('hidden', !hasEntry);
+    if (hasEntry) $('types-entry-code').innerHTML = highlightOdinBlock(m.harnessEntry);
+  }
+
+  const copyBtn = $('btn-copy-types');
+  if (copyBtn) copyBtn.textContent = 'Copy';
+}
+
+function toggleTypesOverlay(open) {
+  const m = activeMission();
+  let next = open !== undefined ? !!open : !state.typesOpen;
+  if (next && !hasMissionHarness(m)) next = false;
+
+  if (next) {
+    closeTermOverlay();
+    closeDrawers();
+    renderTypesOverlay();
+  }
+
+  state.typesOpen = next;
+  const ov = $('types-overlay');
+  if (ov) {
+    ov.classList.toggle('open', next);
+    ov.setAttribute('aria-hidden', next ? 'false' : 'true');
+  }
+  const btn = $('btn-types');
+  if (btn) {
+    btn.classList.toggle('on', next);
+    btn.setAttribute('aria-expanded', next ? 'true' : 'false');
   }
 }
 
@@ -668,6 +998,7 @@ function syncTermPillStates() {
 function openTermOverlay(termId) {
   const entry = getTermById(termId);
   if (!entry) return;
+  toggleTypesOverlay(false);
   state.activeTermId = entry.id;
 
   $('term-overlay-code').textContent = entry.term;
@@ -786,21 +1117,58 @@ function renderExperimentPills() {
   row.innerHTML = '';
 
   // Dares from mission spec (Try Bad Example / Extreme Value)
+  const dareCodes = new Set((m.dares || []).map((d) => d.code));
   (m.dares || []).forEach((dare) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'try-btn';
+    const isActiveDare = currentCode() === dare.code;
+    btn.className = 'try-btn' + (isActiveDare ? ' compare-on' : '');
     btn.textContent = dare.label.replace(/`/g, '');
     btn.title = dare.hint;
     btn.addEventListener('click', () => {
+      const prev = currentCode();
+      if (!dareCodes.has(prev)) {
+        state.preDareCodes[m.id] = prev;
+      }
+      setTab('edit');
+      setEditorCodePreservingUndo(dare.code);
       state.codes[m.id] = dare.code;
       persist();
-      setTab('edit');
+      refreshLiveAlignment();
       renderEditorLayer();
       runCode('run');
     });
     row.appendChild(btn);
   });
+
+  const savedPreDare = state.preDareCodes[m.id];
+  if (savedPreDare !== undefined && currentCode() !== savedPreDare) {
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'try-btn';
+    undoBtn.textContent = 'Undo Dare';
+    undoBtn.title = 'Restore your code from before trying the dare buttons';
+    undoBtn.addEventListener('click', () => {
+      setTab('edit');
+      setEditorCodePreservingUndo(savedPreDare);
+      if (savedPreDare === m.starterCode) {
+        delete state.codes[m.id];
+      } else {
+        state.codes[m.id] = savedPreDare;
+      }
+      delete state.preDareCodes[m.id];
+      state.diagnostics = [];
+      persist();
+      refreshLiveAlignment();
+      renderEditorLayer();
+      syncEditorCursorExplanation(false);
+      renderExperimentPills();
+      toggleOutputOverlay(false);
+      setStatus('idle', 'Restored pre-dare code');
+      audio.click();
+    });
+    row.appendChild(undoBtn);
+  }
 
   // Collapsible Compare JS / Go button
   const hasCompare = (m.lines || []).some((ln) => ln.compareBridge);
@@ -812,7 +1180,7 @@ function renderExperimentPills() {
     cmpBtn.addEventListener('click', () => {
       state.compareOpen = !state.compareOpen;
       const cmp = $('compare-note');
-      if (!cmp.dataset.bridge && m.lines && m.lines[0]) {
+      if (!cmp.dataset.bridge && state.walkthroughMode === 'goal' && m.lines && m.lines[0]) {
         cmp.dataset.bridge = m.lines[0].compareBridge || '';
       }
       setKenjiSpeech(state.kenjiRawText || m.goalSummary, null);
@@ -905,15 +1273,18 @@ function selectMission(missionId) {
 
   stage.setMission(m.id);
   closeTermOverlay();
+  toggleTypesOverlay(false);
+  updateTypesButtonVisibility();
   toggleOutputOverlay(false);
   renderOutputOverlay(null);
 
+  refreshLiveAlignment();
   renderObjectiveBar();
   renderMissionTerms();
   renderExperimentPills();
   renderEditorLayer();
   setTab('discover');
-  if (m.lines && m.lines.length > 0) {
+  if ((state.liveAlign.steps || []).length > 0) {
     showWalkthroughStep(0, false);
   } else {
     showMissionGoal(false);
@@ -927,6 +1298,7 @@ async function runCode(mode = 'run') {
   if (state.tab === 'edit') {
     state.codes[m.id] = $('code-editor').value;
     persist();
+    refreshLiveAlignment();
   }
   const code = currentCode();
   state.running = true;
@@ -1188,6 +1560,7 @@ function openDrawer(kind, focusTermId = null) {
   }
   closeDrawers();
   closeTermOverlay();
+  toggleTypesOverlay(false);
   state.activeDrawer = kind;
   $('drawer-backdrop').classList.add('open');
 
@@ -1693,41 +2066,80 @@ function initEvents() {
 
   // Kenji guided line walkthrough stepper
   $('btn-step-prev').addEventListener('click', () => {
-    const m = activeMission();
-    const lines = (m && m.lines) || [];
-    if (lines.length === 0) return;
-    if (state.walkthroughIndex < 0) {
-      showWalkthroughStep(lines.length - 1, true);
+    const steps = (state.liveAlign && state.liveAlign.steps) || [];
+    if (steps.length === 0) return;
+    if (state.walkthroughMode === 'goal') {
+      showWalkthroughStep(steps.length - 1, true);
+    } else if (state.walkthroughMode === 'custom') {
+      let prevStep = null;
+      for (let i = steps.length - 1; i >= 0; i--) {
+        if (steps[i].currentLineNum < state.selectedLine) {
+          prevStep = steps[i];
+          break;
+        }
+      }
+      if (prevStep) showWalkthroughStep(prevStep.stepIndex, true);
+      else showWalkthroughStep(0, true);
     } else if (state.walkthroughIndex > 0) {
       showWalkthroughStep(state.walkthroughIndex - 1, true);
     }
   });
   $('btn-step-next').addEventListener('click', () => {
-    const m = activeMission();
-    const lines = (m && m.lines) || [];
-    if (lines.length === 0) return;
-    if (state.walkthroughIndex < 0) {
+    const steps = (state.liveAlign && state.liveAlign.steps) || [];
+    if (steps.length === 0) return;
+    if (state.walkthroughMode === 'goal') {
       showWalkthroughStep(0, true);
-    } else if (state.walkthroughIndex < lines.length - 1) {
+    } else if (state.walkthroughMode === 'custom') {
+      const nextStep = steps.find((st) => st.currentLineNum > state.selectedLine);
+      if (nextStep) {
+        showWalkthroughStep(nextStep.stepIndex, true);
+      } else if (state.tab === 'edit') {
+        runCode('run');
+      } else {
+        setTab('edit', true);
+        audio.click();
+      }
+    } else if (state.walkthroughIndex < steps.length - 1) {
       showWalkthroughStep(state.walkthroughIndex + 1, true);
+    } else if (state.tab === 'edit') {
+      runCode('run');
     } else {
       setTab('edit', true);
       audio.click();
     }
   });
   $('btn-step-goal').addEventListener('click', () => {
-    if (state.walkthroughIndex < 0) {
+    if (state.walkthroughMode === 'goal') {
       showWalkthroughStep(0, true);
     } else {
       showMissionGoal(true);
     }
   });
 
-  // Clickable inline Odin terms & Brass Term Explainer overlay controls
+  // Clickable inline Odin terms, Harness/Types viewer & Brass Term Explainer controls
   bindInlineTermClicks($('objective-text'));
   bindInlineTermClicks($('kenji-text'));
   bindInlineTermClicks($('compare-note'));
   bindInlineTermClicks($('output-body'));
+  bindInlineTermClicks($('types-overlay-note'));
+  $('btn-types').addEventListener('click', () => {
+    toggleTypesOverlay();
+    audio.click();
+  });
+  $('btn-close-types').addEventListener('click', () => {
+    toggleTypesOverlay(false);
+    audio.click();
+  });
+  $('btn-copy-types').addEventListener('click', () => {
+    const m = activeMission();
+    if (!m) return;
+    const combined = [m.providedTypes, m.harnessEntry]
+      .filter((part) => typeof part === 'string' && part.trim().length > 0)
+      .join('\n\n');
+    if (!combined) return;
+    copyTextWithFeedback(combined, $('btn-copy-types'));
+    audio.click();
+  });
   $('btn-close-term').addEventListener('click', () => {
     closeTermOverlay();
     audio.click();
@@ -1771,10 +2183,21 @@ function initEvents() {
     const m = activeMission();
     if (!m) return;
     delete state.codes[m.id];
+    delete state.preDareCodes[m.id];
     state.diagnostics = [];
     persist();
+    refreshLiveAlignment();
     renderDiscoverLines();
+    if (state.tab === 'edit') setEditorCodePreservingUndo(m.starterCode);
     renderEditorLayer();
+    if (state.tab === 'edit') {
+      syncEditorCursorExplanation(false);
+    } else if ((state.liveAlign.steps || []).length > 0) {
+      showWalkthroughStep(0, false);
+    } else {
+      showMissionGoal(false);
+    }
+    renderExperimentPills();
     setStatus('idle', 'Restored starter code');
     audio.click();
   });
@@ -1792,9 +2215,19 @@ function initEvents() {
   ta.addEventListener('input', () => {
     const m = activeMission();
     if (!m) return;
+    state.diagnostics = [];
     state.codes[m.id] = ta.value;
     persist();
+    refreshLiveAlignment();
     renderEditorLayer();
+    syncEditorCursorExplanation(false);
+  });
+  ta.addEventListener('click', () => {
+    syncEditorCursorExplanation(false);
+  });
+  ta.addEventListener('keyup', (ev) => {
+    if (ev.metaKey || ev.ctrlKey || state.running) return;
+    syncEditorCursorExplanation(false);
   });
   ta.addEventListener('scroll', syncEditorScroll);
   ta.addEventListener('keydown', (ev) => {
@@ -1828,10 +2261,15 @@ function initEvents() {
   });
 
   $('editor-gutter').addEventListener('click', (ev) => {
-    const gerr = ev.target.closest('.gerr');
-    if (gerr) {
+    const gline = ev.target.closest('.gline');
+    if (!gline) return;
+    const ln = Number(gline.dataset.line || 0);
+    if (ln > 0) {
+      jumpEditorToLine(ln);
+      syncEditorCursorExplanation(true);
+    }
+    if (gline.classList.contains('gerr')) {
       toggleOutputOverlay(true);
-      audio.click();
     }
   });
 
@@ -1860,6 +2298,10 @@ function initEvents() {
     if (ev.key === 'Escape') {
       if (state.activeTermId) {
         closeTermOverlay();
+        return;
+      }
+      if (state.typesOpen) {
+        toggleTypesOverlay(false);
         return;
       }
       if (state.activeDrawer) {
@@ -1891,6 +2333,8 @@ function initEvents() {
     const activeTag = document.activeElement ? document.activeElement.tagName : '';
     if (document.activeElement === ta || activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
 
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+
     const k = ev.key.toLowerCase();
     if (k === 'm') {
       ev.preventDefault();
@@ -1912,8 +2356,16 @@ function initEvents() {
       openDrawer('dive');
       return;
     }
+    if (k === 't') {
+      if (hasMissionHarness(activeMission())) {
+        ev.preventDefault();
+        toggleTypesOverlay();
+        audio.click();
+      }
+      return;
+    }
 
-    if (state.missionId === 'm8-physics' && !state.activeDrawer && !state.activeTermId) {
+    if (state.missionId === 'm8-physics' && !state.activeDrawer && !state.activeTermId && !state.typesOpen) {
       if (ev.key === 'ArrowLeft' || k === 'a') stage.setMoveKey('left', true);
       if (ev.key === 'ArrowRight' || k === 'd') stage.setMoveKey('right', true);
       if (ev.key === ' ' || ev.key === 'ArrowUp' || k === 'w') {
@@ -1956,10 +2408,15 @@ async function boot() {
     onToyClick: (toyId) => {
       const m = activeMission();
       if (!m) return;
-      const lineSpec = (m.lines || []).find((ln) => ln.toyId === toyId);
-      if (lineSpec) {
-        setTab('discover');
-        selectDiscoverLine(lineSpec.lineNum);
+      const steps = (state.liveAlign && state.liveAlign.steps) || [];
+      const bound = steps.find((st) => st.note && st.note.toyId === toyId);
+      if (bound) {
+        if (state.tab === 'edit') {
+          showWalkthroughStep(bound.stepIndex, true);
+        } else {
+          setTab('discover');
+          showWalkthroughStep(bound.stepIndex, true);
+        }
       } else {
         stage.highlightToy(toyId);
         audio.click();

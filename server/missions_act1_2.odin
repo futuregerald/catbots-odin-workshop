@@ -53,8 +53,9 @@ compute_charge :: proc() -> (fuel: int, coins: int, charge: f32) {
 	empty_cubby: int
 	fuel = 8 + empty_cubby
 	coins = 6
+	total := fuel + coins
 	scale: f32 = 4.5
-	charge = BASE_BOOST + f32(fuel + coins) * scale
+	charge = BASE_BOOST + f32(total) * scale
 	return fuel, coins, charge
 }
 `
@@ -68,8 +69,9 @@ compute_charge :: proc() -> (fuel: int, coins: int, charge: f32) {
 	empty_cubby: int
 	fuel = 14 + empty_cubby
 	coins = 8
+	total := fuel + coins
 	scale: f32 = 4.5
-	charge = BASE_BOOST + f32(fuel + coins) * scale
+	charge = BASE_BOOST + f32(total) * scale
 	return fuel, coins, charge
 }
 `
@@ -82,8 +84,9 @@ BASE_BOOST :: f32(25.0)
 compute_charge :: proc() -> (fuel: int, coins: int, charge: f32) {
 	fuel = 14
 	coins = 8
+	total := fuel + coins
 	scale: f32 = 4.5
-	charge = BASE_BOOST + (fuel + coins) * scale
+	charge = BASE_BOOST + total * scale
 	return fuel, coins, charge
 }
 `
@@ -96,8 +99,9 @@ BASE_BOOST :: f32(25.0)
 compute_charge :: proc() -> (fuel: int, coins: int, charge: f32) {
 	fuel = -10
 	coins = 4
+	total := fuel + coins
 	scale: f32 = 4.5
-	charge = BASE_BOOST + f32(fuel + coins) * scale
+	charge = BASE_BOOST + f32(total) * scale
 	return fuel, coins, charge
 }
 `
@@ -110,8 +114,9 @@ BASE_BOOST :: f32(25.0)
 compute_charge :: proc() -> (fuel: int, coins: int, charge: f32) {
 	fuel = 25000
 	coins = 8
+	total := fuel + coins
 	scale: f32 = 4.5
-	charge = BASE_BOOST + f32(fuel + coins) * scale
+	charge = BASE_BOOST + f32(total) * scale
 	return fuel, coins, charge
 }
 `
@@ -789,9 +794,9 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		starter_code  = M1_STARTER,
 		solution_code = M1_STARTER,
 		lines         = {
-			{1, `package main`, "folder_crate", "`package main` names this folder of `.odin` files as a runnable program. Every file in the same folder shares one `package` name and sees each other automatically — no header files needed.", "Like Go's `package main` — no `#include` headers or sibling imports needed."},
+			{1, `package main`, "folder_crate", "`package main` groups EVERY `.odin` file in the same folder into one shared runnable program scope — sibling files automatically share each other's types and procedures with zero `#include` headers!", "Like Go's `package main` — all `.odin` files in a folder compile together as one package."},
 			{3, `import "core:fmt"`, "cassette_deck", "`import` loads Odin's built-in `core:fmt` formatting library so you can print text (`string`) to Catbot's brass desk speaker.", "Like `import \"fmt\"` in Go or using `console.log` in JS."},
-			{5, `main :: proc() {`, "windup_key", "Declares the starting procedure `main` where Odin begins running. Double-colon `::` binds a permanent compile-time name, and `proc` means procedure (a function).", "Unlike Go's `func main()` or JS `function main()`, Odin always writes `name :: proc()`."},
+			{5, `main :: proc() {`, "windup_key", "`main :: proc()` is the single entry point Odin runs when an app starts! `::` binds a permanent compile-time name, `proc` means procedure (function), empty `()` takes zero inputs, and omitting `->` means no return value.", "Unlike Go's `func main()` or JS `function main()`, Odin writes `name :: proc()`."},
 			{6, `	fmt.println("Meow! Catbot is awake!")`, "desk_speaker", "Calls `fmt.println(...)` to print a double-quoted `string` to output. Click Edit Code -> to customize the greeting, or press RUN right now!", "Try editing the message or printing 3 lines to rattle the overhead lamp!"},
 		},
 		dares         = {
@@ -822,20 +827,23 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		toy_kind      = "ram_cubbies",
 		uses_mock_rl  = false,
 		can_launch_rl = false,
-		goal_summary  = "Battery is at 88/100 — switch to 2 Edit & Run, raise `fuel`, `coins`, or `scale` so `charge >= 100.0` (keep `f32(...)`), then click RUN.",
-		stage_hint    = "Battery is 88/100 (needs 100+) — switch to 2 Edit & Run, raise fuel/coins/scale & RUN!",
-		starter_code  = M2_STARTER,
-		solution_code = M2_SOLUTION,
-		lines         = {
-			{1, `package main`, "brass_tag", "`package main` puts this file in the same runnable program folder as the workshop bench harness (just like M1).", "Every `.odin` file in a folder shares the same `package` declaration."},
-			{3, `BASE_BOOST :: f32(25.0)`, "brass_tag", "`::` defines a permanent compile-time constant baked into the program. `f32(25.0)` makes `25.0` an `f32` (32-bit decimal number) — valid inputs are decimals like `25.0`, `4.5`, or `-12.5`.", "Like `const` in Rust/Go, except typed literals like `f32(25.0)` stay explicit."},
-			{5, `compute_charge :: proc() -> (fuel: int, coins: int, charge: f32) {`, "brass_tag", "`proc` defines a procedure. After `->`, Odin declares 3 named return variables (`fuel`, `coins`, `charge`) that already exist inside the body starting at `0` — so lines 7-8 assign them with plain `=`, not `:=`!", "Named outputs in `-> (...)` are pre-declared local variables; no `:=` needed when assigning them."},
-			{6, `	empty_cubby: int`, "zero_cubby", "A single colon `:` sets the type (`int` = whole numbers like `0`, `8`, `14`). With no `=`, Odin guarantees `zero-init`: `empty_cubby` starts at `0`, never random RAM garbage!", "Unlike C/C++, Odin guarantees zero-initialization by default."},
-			{7, `	fuel = 8 + empty_cubby`, "zero_cubby", "Assigns `8 + 0` into `fuel` using plain `=` (no `:=`) because `fuel: int` was already declared as a named return variable on line 5! Try raising `8` to `14` in 2 Edit & Run to charge the battery past 100.", "Using `:=` here would error because `fuel` is already declared in the `-> (...)` signature."},
-			{8, `	coins = 6`, "zero_cubby", "Assigns `6` into named return variable `coins` (also declared on line 5). Right now `fuel + coins = 14`, giving only `88.0 / 100` charge — raise `coins` (e.g. `8`) or `fuel` in 2 Edit & Run!", "Any non-negative `int` values that bring `charge >= 100.0` will pass."},
-			{9, `	scale: f32 = 4.5`, "float_cubby", "Creates a changeable runtime variable named `scale` with exact type `f32` (32-bit float used in games and Raylib) and starting value `4.5`. You can also raise `scale` (e.g. `6.0`) to clear `100.0`.", "Use `:=` to infer a type (`f64` for decimals) or `: f32 =` when you need exact 32-bit float precision."},
-			{10, `	charge = BASE_BOOST + f32(fuel + coins) * scale`, "caliper_gauge", "Odin NEVER silently mixes `int` whole numbers with `f32` decimals! Wrapping `(fuel + coins)` in an explicit `f32(...)` cast converts the sum into a decimal before multiplying by `scale`.", "Prevents hidden precision bugs common in JS and C."},
-			{11, `	return fuel, coins, charge`, "caliper_gauge", "`return` hands all 3 values back to the gauge (`25 + (8+6)*4.5 = 88.0`). Click Edit Code -> to raise `fuel`, `coins`, or `scale` past `100.0` and press RUN!", "Odin procedures natively return multiple values without needing wrapper structs."},
+		goal_summary     = "Battery at 88/100 — read 1 Discover, then switch to 2 Edit & Run and raise fuel, coins, or scale to 100+.",
+		stage_hint       = "Battery is 88/100 (needs 100+) — read 1 Discover, then raise fuel/coins/scale in 2 Edit & Run!",
+		raw_harness_main = HARNESS_M2_MAIN,
+		harness_note     = "Why no main here? Both cubbies.odin and sibling bench_main.odin declare package main in the same folder, so Odin compiles them together and starts at bench_main.odin's main :: proc(), which calls your compute_charge()!",
+		starter_code     = M2_STARTER,
+		solution_code    = M2_SOLUTION,
+		lines            = {
+			{1, `package main`, "brass_tag", "`package main` compiles `cubbies.odin` together with sibling `bench_main.odin` in the same folder! That's why `main :: proc()` isn't written here — click **Harness (`T`)** to inspect `bench_main.odin`'s `main :: proc()` calling `compute_charge()`.", "Odin compiles every `.odin` file in a folder as one shared package — zero `#include` headers."},
+			{3, `BASE_BOOST :: f32(25.0)`, "brass_tag", "Binding form #1: `::` defines a permanent compile-time constant baked into the program. `f32(25.0)` makes `25.0` an `f32` (32-bit decimal number) — valid inputs are decimals like `25.0`, `4.5`, or `-12.5`.", "All 4 Odin binding forms live in this file: `::` constant, `:=` inferred var, `: Type` typed var, `=` assign."},
+			{5, `compute_charge :: proc() -> (fuel: int, coins: int, charge: f32) {`, "brass_tag", "`proc` defines a procedure: inputs go in `()` (empty here; `(a: int)` when taking params) and outputs follow `->` (unnamed `-> int` for one value, or named multi-return `-> (...)` here). Named returns are pre-declared locals starting at `0`, and sibling `bench_main.odin`'s `main :: proc()` calls this directly (press `T`)!", "Unlike `main :: proc()` with empty `()` and no `->`, `compute_charge` returns 3 named outputs."},
+			{6, `	empty_cubby: int`, "zero_cubby", "Binding form #3: a single colon `:` declares a variable with explicit type (`int` = whole numbers like `0`, `8`, `14`). With no `=`, Odin guarantees `zero-init`: `empty_cubby` starts at `0`, never random RAM garbage!", "Unlike C/C++, Odin guarantees zero-initialization by default."},
+			{7, `	fuel = 8 + empty_cubby`, "zero_cubby", "Binding form #4: assigns `8 + 0` into `fuel` using plain `=` (no `:=`) because `fuel: int` was already declared as a named return variable in the signature! Try raising `8` to `14` in 2 Edit & Run to charge the battery past 100.", "Using `:=` here would error because `fuel` is already declared in `-> (...)`."},
+			{8, `	coins = 6`, "zero_cubby", "Assigns `6` into named return variable `coins` with plain `=`. Right now `fuel + coins = 14`, giving only `88.0 / 100` charge — raise `coins` (e.g. `8`) or `fuel` in 2 Edit & Run!", "Any non-negative `int` values that bring `charge >= 100.0` will pass."},
+			{9, `	total := fuel + coins`, "zero_cubby", "Binding form #2: `:=` declares a new runtime variable and infers its type (`int`) from `fuel + coins`! Together you now know all 4 forms: `::` constant, `:=` inferred var, `: Type` / `: Type = val` typed var, and `=` assign.", "`:=` is shorthand for `: Type =` whenever the right-hand side already has the exact type you want."},
+			{10, `	scale: f32 = 4.5`, "float_cubby", "Uses `: Type = val` to declare a runtime variable with exact type `f32` (32-bit float used in games and Raylib) and starting value `4.5`. You can also raise `scale` (e.g. `6.0`) to clear `100.0`.", "`:= 4.5` would infer `f64`, so write `: f32 =` when you need exact 32-bit float precision."},
+			{11, `	charge = BASE_BOOST + f32(total) * scale`, "caliper_gauge", "Odin NEVER silently mixes `int` whole numbers with `f32` decimals! Wrapping `total` in an explicit `f32(...)` cast converts the `int` sum into an `f32` decimal before multiplying by `scale`.", "Prevents hidden precision bugs common in JS and C."},
+			{12, `	return fuel, coins, charge`, "caliper_gauge", "`return` hands all 3 values back to `bench_main.odin`'s `main :: proc()` (`25 + (8+6)*4.5 = 88.0`). With named returns, Odin also allows bare `return`, though listing values stays crystal clear — click Edit Code -> to reach `100.0`!", "Odin procedures natively return multiple values without wrapper structs."},
 		},
 		dares         = {
 			{id = "cast_bug", label = "Try Missing `f32()` Cast", code = M2_DARE_CAST_BUG, hint = "Remove `f32(...)` to see Odin catch implicit numeric conversion."},
@@ -865,18 +873,22 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		toy_kind      = "gear_conveyor",
 		uses_mock_rl  = false,
 		can_launch_rl = false,
-		goal_summary  = "Gear #5 (210) is getting skipped — in 2 Edit & Run, remove `- 1` from `for i in 0 ..< len(speeds) - 1` on line 15, then click RUN.",
-		stage_hint    = "Last gear (210) is skipped — remove - 1 on line 15 in 2 Edit & Run, then click RUN!",
-		starter_code  = M3_STARTER,
-		solution_code = M3_SOLUTION,
-		lines         = {
-			{3, `speed_tier :: proc(speed: int) -> int {`, "bin_gate", "`speed_tier` is a `proc` that takes one whole number input (`speed: int`) and uses `-> int` to return a bin number (`0` = Slow, `1` = Cruise, `2` = Turbo).", "Inputs go inside `(name: Type)` and the output type follows `->`."},
+		goal_summary     = "Gear #5 (210) is getting skipped — in 2 Edit & Run, remove `- 1` from `for i in 0 ..< len(speeds) - 1`, then click RUN.",
+		stage_hint       = "Last gear (210) is skipped — remove - 1 from the loop in 2 Edit & Run, then click RUN!",
+		raw_harness_main = HARNESS_M3_MAIN,
+		harness_note     = "Sibling bench_main.odin defines main :: proc(), builds a 5-gear array, and slices it (`sample[:]`) into your sort_conveyor() — press T anytime to inspect it.",
+		starter_code     = M3_STARTER,
+		solution_code    = M3_SOLUTION,
+		lines            = {
+			{3, `speed_tier :: proc(speed: int) -> int {`, "bin_gate", "`speed_tier` is a `proc` taking one parameter `(speed: int)` and returning a single unnamed value `-> int` (`0` = Slow, `1` = Cruise, `2` = Turbo) — no parentheses needed around a single unnamed return type.", "Compare unnamed `-> int` here with named multi-return `-> (...)` in M2 and `sort_conveyor` below."},
 			{4, `	switch speed {`, "bin_gate", "`switch` checks `speed` against each `case` branch in order and stops automatically when one matches — zero accidental C fallthrough!", "An empty `case:` at the bottom acts as the default catch-all branch."},
 			{5, `	case 0 ..< 40:`, "slow_bin", "Half-open range `0 ..< 40` matches whole numbers from `0` up through `39`, stopping right BEFORE `40`. Valid Slow inputs: `0..39`.", "Clear `..<` boundary syntax prevents overlapping edges with `40`."},
 			{7, `	case 40 ..= 140:`, "cruise_bin", "Inclusive range `40 ..= 140` matches BOTH endpoints — every whole number from `40` through `140` inclusive.", "Pair `..<` (exclusive) and `..=` (inclusive) to partition ranges cleanly."},
 			{9, `	case:`, "bin_gate", "An empty `case:` acts as Odin's `default` branch — any gear speed above `140` (like `210`) lands here and returns `2` (Turbo).", "No `default:` keyword needed; `case:` handles every remaining value."},
-			{14, `sort_conveyor :: proc(speeds: []int) -> (slow, cruise, turbo, steps: int) {`, "belt_gear", "`speeds: []int` is a slice view over the 5 gear speeds (`0` through `len(speeds) - 1`). All four named `int` return variables start at `0`.", "Writing `slow, cruise, turbo, steps: int` shares one type across all four names."},
-			{15, `	for i in 0 ..< len(speeds) - 1 {`, "belt_gear", "Bug alert! Because `0 ..< n` already stops BEFORE `n`, subtracting `1` skips gear #5 (`210`). Click Edit Code -> and change line 15 to `for i in 0 ..< len(speeds) {`!", "Odin has only one loop keyword (`for`) — no separate `while` or `foreach`."},
+			{14, `sort_conveyor :: proc(speeds: []int) -> (slow, cruise, turbo, steps: int) {`, "belt_gear", "`speeds: []int` is a slice view `{pointer, len}` over any `int` array without copying it. Grouped named returns `(slow, cruise, turbo, steps: int)` share one `int` type and all start zero-initialized at `0`.", "Writing `a, b, c: int` shares one type across grouped parameters or named returns."},
+			{15, `	for i in 0 ..< len(speeds) - 1 {`, "belt_gear", "Bug alert! Built-in `len(speeds)` returns the slice length (`5`). Because `0 ..< n` already stops BEFORE `n`, subtracting `1` skips gear #5 (`210`)! Change this to `for i in 0 ..< len(speeds) {`.", "Odin has only one loop keyword (`for`) — no separate `while` or `foreach`."},
+			{16, `		steps += 1`, "belt_gear", "`+=` is Odin's compound addition operator (`steps = steps + 1`). Note that Odin intentionally has NO `++` or `--` operators — always write `+= 1` or `-= 1`!", "Removing `++`/`--` eliminates C's pre- vs post-increment ambiguity."},
+			{17, `		switch speed_tier(speeds[i]) {`, "bin_gate", "Indexes element `i` from the `[]int` slice (`speeds[i]`), passes it to `speed_tier(...)`, and switches on the returned `int` tier (`0`, `1`, or catch-all `case:`).", "Slice indexing is bounds-checked in debug builds so out-of-range indices fail fast."},
 		},
 		dares         = {
 			{id = "infinite", label = "Try Infinite Loop (`for {}`)", code = M3_DARE_INFINITE, hint = "Trip the 2.5-second Brass Steam Governor safely!"},
@@ -905,23 +917,27 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		toy_kind      = "photocopy_wire",
 		uses_mock_rl  = false,
 		can_launch_rl = false,
-		goal_summary  = "Catbot is stuck at 1/3 HP (healing a paper copy) — in 2 Edit & Run, change `c: Cat` to `c: ^Cat`, set `c.hp = c.max_hp`, call `heal(&cat)`, then RUN.",
-		stage_hint    = "Catbot is stuck at 1/3 HP — wire c: ^Cat and heal(&cat) in 2 Edit & Run, then RUN!",
-		starter_code  = M4_STARTER,
-		solution_code = M4_SOLUTION,
-		lines         = {
-			{5, `heal :: proc(c: Cat) {`, "photocopier", "Passing `c: Cat` by value hands `heal` a read-only photocopy of the `Cat` `struct`! Change the parameter to a pointer `c: ^Cat` so `heal` wires directly to the real Catbot.", "Odin puts the caret BEFORE the type (`^Cat`) instead of C/Go `*Cat`."},
-			{6, `	photocopy := c`, "heart_meter", "`:=` creates a throwaway local copy (`photocopy`) on the stack. Delete lines 6-7 and write `c.hp = c.max_hp` once `c` is a `^Cat`!", "Odin auto-dereferences struct pointers: `c.hp` works on `^Cat` with a plain dot (no `c->hp`!)."},
-			{7, `	photocopy.hp = photocopy.max_hp`, "photocopier", "This heals only the temporary `photocopy` — the moment `heal` returns, the paper copy is tossed and the real `cat` stays at `1/3` HP!", "Click RUN once to watch the photocopier comedy, then fix it with `c: ^Cat`."},
+		goal_summary   = "Catbot is stuck at 1/3 HP (healing a paper copy) — in 2 Edit & Run, change `c: Cat` to `c: ^Cat`, set `c.hp = c.max_hp`, call `heal(&cat)`, then RUN.",
+		stage_hint     = "Catbot is stuck at 1/3 HP — wire c: ^Cat and heal(&cat) in 2 Edit & Run, then RUN!",
+		provided_types = HARNESS_M4_STATE,
+		harness_note   = "Sibling bench_state.odin defines the `Cat :: struct` and package-level `cat` variable in the same `package main` folder — press T to inspect it while keeping your own `main :: proc()` here.",
+		starter_code   = M4_STARTER,
+		solution_code  = M4_SOLUTION,
+		lines          = {
+			{1, `package main`, "wire_jack", "`package main` shares scope with sibling `bench_state.odin`, which declares `Cat :: struct` and `cat` (press **Harness (`T`)** to view!). Your file still owns `main :: proc()`.", "Any `.odin` file in the same package folder can read types and globals declared in sibling files."},
+			{5, `heal :: proc(c: Cat) {`, "photocopier", "Passing `c: Cat` by value hands `heal` a read-only photocopy of the `Cat` `struct` (from `bench_state.odin`, press `T`)! Change the parameter to a pointer `c: ^Cat` so `heal` wires directly to the real Catbot.", "Odin puts the caret BEFORE the type (`^Cat`) instead of C/Go `*Cat`."},
+			{6, `	photocopy := c`, "heart_meter", "`:=` creates a throwaway local copy (`photocopy`) on the stack. Delete the `photocopy` lines and write `c.hp = c.max_hp` once `c` is a `^Cat`!", "Odin auto-dereferences struct pointers: `c.hp` works on `^Cat` with a plain dot (no `c->hp`!)."},
+			{7, `	photocopy.hp = photocopy.max_hp`, "photocopier", "Dot syntax (`struct.field`) accesses fields on a `struct`. This heals only the temporary `photocopy` — the moment `heal` returns, the paper copy is tossed and the real `cat` stays at `1/3` HP!", "Click RUN once to watch the photocopier comedy, then fix it with `c: ^Cat`."},
+			{10, `main :: proc() {`, "wire_jack", "Here your file defines the program's `main :: proc()` entry point directly, calling `heal` on the `cat` variable provided by sibling `bench_state.odin`.", "Open **Harness (`T`)** to inspect `Cat` and `cat`'s starting fields (`hp = 1, max_hp = 3`)."},
 			{11, `	heal(cat)`, "wire_jack", "Right now `heal(cat)` sends a value copy. Change it to `heal(&cat)` — the `&x` address-of operator clips a live brass wire onto the real `cat` variable on the bench!", "`&cat` produces a `^Cat` address matching `c: ^Cat` in `heal`."},
 			{12, `	fmt.printfln("Catbot HP: %d/%d", cat.hp, cat.max_hp)`, "heart_meter", "Prints Catbot's real HP (`%d` = whole number). Click Edit Code -> to wire `c: ^Cat` and `heal(&cat)` so this reads `3/3`!", "Click Output after RUN to see the printed line alongside the bench reaction."},
 		},
-		dares         = {
+		dares          = {
 			{id = "photocopy", label = "Run Photocopy Trap", code = M4_STARTER, hint = "Watch the photocopier heal a paper copy and toss it in the wastebasket!"},
 			{id = "supercharged", label = "Try Supercharged (`hp = 99`)", code = M4_DARE_SUPER, hint = "Overcharge Catbot with 99 HP for orbiting brass halo hearts!"},
 			{id = "snooze", label = "Try Power Down (`hp = 0`)", code = M4_DARE_SNOOZE, hint = "Put Catbot into cozy standby snooze mode."},
 		},
-		beat          = Level_Beat{
+		beat           = Level_Beat{
 			id                  = "m4-wire",
 			kind                = "teach",
 			intended_difficulty = 2,
@@ -932,33 +948,37 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		},
 	},
 	{
-		id            = "m5-slices",
-		number        = 5,
-		act           = 1,
-		title         = "Coin Tray & Pointer Loops",
-		subtitle      = "`struct`, `enum`, `[Enum]T`, `[]Coin`, `for &coin`, and `fmt.ctprintf`",
-		badge         = "ACT I · M5",
-		file_name     = "coins.odin",
-		minutes       = 12,
-		harness_mode  = .Tracking_Harness,
-		toy_kind      = "coin_tray",
-		uses_mock_rl  = false,
-		can_launch_rl = false,
-		goal_summary  = "Real coins stay uncollected — in 2 Edit & Run, change `for coin in coins` to `for &coin in coins` (remove `copy_coin`) so `coin.collected = true` sticks, then RUN.",
-		stage_hint    = "Real coins stay uncollected — switch to for &coin in coins in 2 Edit & Run, then RUN!",
-		starter_code  = M5_STARTER,
-		solution_code = M5_SOLUTION,
-		lines         = {
-			{5, `collect_coins :: proc(cat_x: f32, coins: []Coin) -> (score: int, label: cstring) {`, "coin_tray", "`coins: []Coin` is a slice — a lightweight `{pointer, length}` window over the coin tray (no hidden copy). Returns both an `int` score and a C-compatible `cstring` label for HUD text.", "Slices pass cheaply by value without copying the underlying array."},
-			{6, `	for coin in coins {`, "ghost_copy", "Bug alert! Plain `for coin in coins` yields read-only copies, so edits never touch the real tray. Switch line 6 to `for &coin in coins {` so `&` gives a live pointer to each real coin!", "Odin's `for &item in slice` lets you mutate items in place with clean dot syntax (`coin.collected = true`)."},
-			{7, `		copy_coin := coin`, "ghost_copy", "This makes an extra throwaway copy of each coin! Once line 6 uses `for &coin in coins`, delete this line and use `coin` directly inside the `if` block.", "Mutating `copy_coin.collected` leaves the original `coins` slice untouched."},
-			{10, `			score += COIN_VALUE[copy_coin.kind]`, "enum_array", "`COIN_VALUE` is an enumerated lookup array `[Coin_Kind]int` indexed safely by an `enum` variant (`.Copper`, `.Brass`, `.Gold`) — guaranteed zero out-of-bounds bugs!", "Uniquely ergonomic Odin feature for lookup tables and animation sets."},
+		id               = "m5-slices",
+		number           = 5,
+		act              = 1,
+		title            = "Coin Tray & Pointer Loops",
+		subtitle         = "`struct`, `enum`, `[Enum]T`, `[]Coin`, `for &coin`, and `fmt.ctprintf`",
+		badge            = "ACT I · M5",
+		file_name        = "coins.odin",
+		minutes          = 12,
+		harness_mode     = .Tracking_Harness,
+		toy_kind         = "coin_tray",
+		uses_mock_rl     = false,
+		can_launch_rl    = false,
+		goal_summary     = "Real coins stay uncollected — in 2 Edit & Run, change `for coin in coins` to `for &coin in coins` (remove `copy_coin`) so `coin.collected = true` sticks, then RUN.",
+		stage_hint       = "Real coins stay uncollected — switch to for &coin in coins in 2 Edit & Run, then RUN!",
+		provided_types   = HARNESS_M5_STATE,
+		raw_harness_main = HARNESS_M5_MAIN,
+		harness_note     = "Sibling bench_state.odin declares `Coin_Kind :: enum`, `COIN_VALUE` (`[Coin_Kind]int`), and `Coin :: struct`; sibling bench_main.odin defines `main :: proc()` and calls `collect_coins(...)` — press T to inspect both.",
+		starter_code     = M5_STARTER,
+		solution_code    = M5_SOLUTION,
+		lines            = {
+			{5, `collect_coins :: proc(cat_x: f32, coins: []Coin) -> (score: int, label: cstring) {`, "coin_tray", "`coins: []Coin` is a slice — a lightweight `{pointer, length}` window over the coin tray (no hidden copy). `Coin` (`struct`), `Coin_Kind` (`enum`), and `COIN_VALUE` live in `bench_state.odin` (press `T`).", "Slices pass cheaply by value without copying the underlying array."},
+			{6, `	for coin in coins {`, "ghost_copy", "Bug alert! Plain `for coin in coins` yields read-only copies, so edits never touch the real tray. Switch this loop to `for &coin in coins {` so `&` gives a live pointer to each real coin!", "Odin's `for &item in slice` lets you mutate items in place with clean dot syntax (`coin.collected = true`)."},
+			{7, `		copy_coin := coin`, "ghost_copy", "This makes an extra throwaway copy of each coin! Once the loop uses `for &coin in coins`, delete this line and use `coin` directly inside the `if` block.", "Mutating `copy_coin.collected` leaves the original `coins` slice untouched."},
+			{8, `		if !copy_coin.collected && copy_coin.x <= cat_x + 40 {`, "coin_tray", "`if` runs the block when the condition is `true` (no parentheses required around conditions!). `!` is boolean NOT, and `&&` is short-circuit logical AND.", "Odin requires curly braces `{ ... }` on every `if` body — preventing dangling-else bugs."},
+			{10, `			score += COIN_VALUE[copy_coin.kind]`, "enum_array", "`COIN_VALUE` is an enumerated lookup array `[Coin_Kind]int` (defined in `bench_state.odin`, press `T`) indexed safely by an `enum` variant (`.Copper`, `.Brass`, `.Gold`) — zero out-of-bounds bugs!", "Uniquely ergonomic Odin feature for lookup tables and animation sets."},
 			{13, `	label = fmt.ctprintf("SCORE: %d", score)`, "hud_stamp", "`fmt.ctprintf` formats `%d` into a null-terminated `cstring` on `context.temp_allocator`, ready for C/Raylib `DrawText`! Click Edit Code -> to switch to `for &coin in coins` and press RUN.", "In `ctprintf`, `c` = `cstring` and `t` = `temp_allocator`."},
 		},
-		dares         = {
+		dares            = {
 			{id = "ghosts", label = "Run Ghost Coins Bug", code = M5_STARTER, hint = "Watch ghost coin overlays leave the real brass tray uncollected!"},
 		},
-		beat          = Level_Beat{
+		beat             = Level_Beat{
 			id                  = "m5-slices",
 			kind                = "practise",
 			intended_difficulty = 3,
@@ -969,34 +989,40 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		},
 	},
 	{
-		id            = "m6-tubes",
-		number        = 6,
-		act           = 1,
-		title         = "Vacuum Tubes & Zero Leaks",
-		subtitle      = "`[dynamic]T`, `map`, lexical `defer`, `core:os` + JSON `or_return`, and `Tracking_Allocator`",
-		badge         = "ACT I · M6",
-		file_name     = "tubes.odin",
-		minutes       = 15,
-		harness_mode  = .Tracking_Harness,
-		toy_kind      = "vacuum_tubes",
-		uses_mock_rl  = false,
-		can_launch_rl = false,
-		goal_summary  = "Memory tubes are leaking — in 2 Edit & Run, add `defer delete(crates)`, `defer delete(weights)`, and `defer free_all(context.temp_allocator)`, then RUN.",
-		stage_hint    = "Memory is leaking — add defer delete(...) & free_all(context.temp_allocator), then RUN!",
-		starter_code  = M6_STARTER,
-		solution_code = M6_SOLUTION,
-		lines         = {
-			{7, `archive_crates :: proc(path: string, alloc: mem.Allocator) -> (report: Crate_Report, err: Crate_Error) {`, "tube_heap", "Accepts a file `path` (`string`) and an explicit `alloc` memory allocator, returning both a `Crate_Report` `struct` and a `Crate_Error` (`union #shared_nil`) so `or_return` can forward file or JSON errors.", "Passing an explicit `mem.Allocator` lets callers swap in a leak tracker or arena."},
-			{8, `	crates := make([dynamic]int, 0, 8, alloc)`, "tube_heap", "Allocates a growable `[dynamic]int` list (length `0`, capacity `8`) from `alloc`. Add `defer delete(crates)` right below this line so Odin frees it automatically when the proc exits!", "Explicit cleanup means zero garbage-collector frame-rate stutters in games."},
+		id               = "m6-tubes",
+		number           = 6,
+		act              = 1,
+		title            = "Vacuum Tubes & Zero Leaks",
+		subtitle         = "`[dynamic]T`, `map`, lexical `defer`, `core:os` + JSON `or_return`, and `Tracking_Allocator`",
+		badge            = "ACT I · M6",
+		file_name        = "tubes.odin",
+		minutes          = 15,
+		harness_mode     = .Tracking_Harness,
+		toy_kind         = "vacuum_tubes",
+		uses_mock_rl     = false,
+		can_launch_rl    = false,
+		goal_summary     = "Memory tubes are leaking — in 2 Edit & Run, add `defer delete(crates)`, `defer delete(weights)`, and `defer free_all(context.temp_allocator)`, then RUN.",
+		stage_hint       = "Memory is leaking — add defer delete(...) & free_all(context.temp_allocator), then RUN!",
+		provided_types   = HARNESS_M6_STATE,
+		raw_harness_main = HARNESS_M6_MAIN,
+		harness_note     = "Sibling bench_state.odin declares `Crate_Error :: union #shared_nil` and `Crate_Report`; sibling bench_main.odin wraps `context.allocator` and `context.temp_allocator` in dual `Tracking_Allocator`s before calling `archive_crates(...)` — press T to inspect.",
+		starter_code     = M6_STARTER,
+		solution_code    = M6_SOLUTION,
+		lines            = {
+			{7, `archive_crates :: proc(path: string, alloc: mem.Allocator) -> (report: Crate_Report, err: Crate_Error) {`, "tube_heap", "Accepts a file `path` (`string`) and explicit `alloc` memory allocator, returning `Crate_Report` (`struct`) and `Crate_Error` (`union #shared_nil` in `bench_state.odin`, press `T`) so `or_return` can forward file or JSON errors.", "Passing an explicit `mem.Allocator` lets callers swap in a leak tracker or arena."},
+			{8, `	crates := make([dynamic]int, 0, 8, alloc)`, "tube_heap", "Allocates a growable `[dynamic]int` list (length `0`, capacity `8`) from `alloc`. Add `defer delete(crates)` right below so Odin frees it automatically when the proc exits!", "Explicit cleanup means zero garbage-collector frame-rate stutters in games."},
 			{9, `	weights := make(map[string]int, 8, alloc)`, "tube_map", "Allocates a `map[string]int` hash table storing string keys -> `int` weights. Add `defer delete(weights)` right below so this map never leaks!", "Pair every `make(...)` with its matching `defer delete(...)` on the next line."},
-			{13, `	append(&crates, weights["brass"] or_else 0)`, "tube_map", "`append(&crates, ...)` grows the dynamic list via pointer `&crates`, while `or_else 0` safely supplies a fallback if a map key is missing.", "Modern Odin uses `or_else` instead of verbose two-line comma-ok lookups."},
-			{19, `		defer tag = "inner_first"`, "trapdoor", "Odin's `defer` is LEXICAL — it runs at the end of the nearest `{ ... }` block (NOT the whole procedure like Go!), so `tag` becomes `\"inner_first\"` before line 22 runs.", "Great for closing scoped locks or releasing scratch buffers early."},
-			{28, `	bytes := json.marshal(report, {}, context.temp_allocator) or_return`, "json_tube", "Encodes `report` to JSON on `context.temp_allocator` while `or_return` forwards errors. Click Edit Code -> and add `defer free_all(context.temp_allocator)` above this line so all tubes hit 0 B leaked!", "Combines `os.Error` and `json.Marshal_Error` cleanly through `union #shared_nil`."},
+			{13, `	append(&crates, weights["brass"] or_else 0)`, "tube_map", "`append(&crates, ...)` grows the dynamic list via pointer `&crates`, while `or_else 0` safely supplies a default fallback if a map key is missing (like `weights[\"tin\"]` below).", "Modern Odin uses `or_else` instead of verbose two-line comma-ok lookups."},
+			{19, `		defer tag = "inner_first"`, "trapdoor", "Odin's `defer` is LEXICAL — it runs at the end of the nearest `{ ... }` block (NOT the whole procedure like Go!), so `tag` flips to `\"inner_first\"` immediately when this inner block closes.", "Great for closing scoped locks or releasing scratch buffers early."},
+			{27, `	report = Crate_Report{count = len(crates), total_weight = total, defer_tag = tag}`, "json_tube", "Constructs a `Crate_Report` struct literal using named fields (`field = value`). Any omitted field would automatically zero-initialize!", "Named struct literals stay readable and safe even if struct fields are later reordered."},
+			{28, `	bytes := json.marshal(report, {}, context.temp_allocator) or_return`, "json_tube", "Encodes `report` to JSON on `context.temp_allocator`; `{}` passes default zero-valued `Marshal_Options`, and `or_return` forwards errors immediately. Add `defer free_all(context.temp_allocator)` above this so all tubes hit 0 B leaked!", "Combines `os.Error` and `json.Marshal_Error` cleanly through `union #shared_nil`."},
+			{30, `	_ = os.read_entire_file(path, context.temp_allocator) or_return`, "json_tube", "`_ =` explicitly discards the returned `[]byte` slice when you only care about verifying the read succeeds (`or_return` still propagates any `os.Error`).", "Odin makes unused values intentional instead of silently ignoring return values."},
+			{31, `	return report, nil`, "tube_heap", "Returns `nil` as the zero value for `Crate_Error :: union #shared_nil`, signaling zero errors to the caller in `bench_main.odin`.", "With `#shared_nil`, `nil` works uniformly across every error variant in the union."},
 		},
-		dares         = {
+		dares            = {
 			{id = "leak_demo", label = "Run Leaking Starter", code = M6_STARTER, hint = "Watch the dual Tracking_Allocator light up the Vacuum Tubes with exact leaked bytes!"},
 		},
-		beat          = Level_Beat{
+		beat             = Level_Beat{
 			id                  = "m6-tubes",
 			kind                = "test",
 			intended_difficulty = 3,
@@ -1020,7 +1046,7 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		uses_mock_rl  = true,
 		can_launch_rl = true,
 		launch_kind   = "platformer",
-		goal_summary  = "The Raylib window never closes — in 2 Edit & Run, add `defer rl.CloseWindow()` right after `rl.InitWindow(...)` on line 6, then click RUN.",
+		goal_summary  = "The Raylib window never closes — in 2 Edit & Run, add `defer rl.CloseWindow()` right after `rl.InitWindow(...)`, then click RUN.",
 		stage_hint    = "Window latch is left open — add defer rl.CloseWindow() after InitWindow, then RUN!",
 		starter_code  = M7_STARTER,
 		solution_code = M7_SOLUTION,
@@ -1029,7 +1055,7 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 			{6, `	rl.InitWindow(960, 540, "Catbot's Brass Workshop")`, "viewport_frame", "Opens a 960x540 window using width, height, and a `cstring` title. Right below this line, add `defer rl.CloseWindow()` so the window always closes cleanly!", "Every Raylib `Init*`/`Load*` pairs cleanly with `defer Close*`/`Unload*`."},
 			{8, `	for !rl.WindowShouldClose() {`, "frame_shutter", "A while-style `for` loop (`!` means NOT) that repeats 60 times per second until the player closes the window or presses Escape.", "The classic 60 FPS game loop: read input -> update state -> draw frame."},
 			{9, `		rl.BeginDrawing()`, "brass_canvas", "Starts a new 60 FPS frame. Every draw call must sit between `rl.BeginDrawing()` and `rl.EndDrawing()`.", "Always pair `BeginDrawing()` with `EndDrawing()` at the bottom of the loop."},
-			{10, `		rl.ClearBackground(rl.Color{23, 18, 26, 255})`, "brass_canvas", "Wipes the frame with twilight-walnut RGBA color (`0..255` `u8` channels). Click Edit Code -> to add `defer rl.CloseWindow()` on line 7 and press RUN!", "Valid color input: `rl.Color{r, g, b, a}` with `u8` values `0..255`."},
+			{10, `		rl.ClearBackground(rl.Color{23, 18, 26, 255})`, "brass_canvas", "Passes a positional `rl.Color{r, g, b, a}` struct literal with four `u8` (`0..255`) RGBA channels for twilight walnut. Click Edit Code -> to add `defer rl.CloseWindow()` right after `InitWindow` and press RUN!", "Positional struct literals fill fields in declaration order (`r, g, b, a: u8`)."},
 		},
 		dares         = {
 			{id = "unclosed", label = "Run Missing `CloseWindow`", code = M7_STARTER, hint = "See the workshop bench catch the unlatched Raylib window!"},
@@ -1058,26 +1084,29 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		uses_mock_rl  = true,
 		can_launch_rl = true,
 		launch_kind   = "platformer",
-		goal_summary  = "Catbot's jump (-220) is too weak to reach 55 px — in 2 Edit & Run, change `JUMP_VEL` (e.g. `f32(-420.0)`) without bonking the lamp, then click RUN.",
-		stage_hint    = "Jump too low (needs >= 55 px) — raise JUMP_VEL to ~-420 in 2 Edit & Run, then RUN!",
-		starter_code  = M8_STARTER,
-		solution_code = M8_SOLUTION,
-		lines         = {
+		goal_summary     = "Catbot's jump (-220) is too weak to reach 55 px — in 2 Edit & Run, change `JUMP_VEL` (e.g. `f32(-420.0)`) without bonking the lamp, then click RUN.",
+		stage_hint       = "Jump too low (needs >= 55 px) — raise JUMP_VEL to ~-420 in 2 Edit & Run, then RUN!",
+		raw_harness_main = HARNESS_M8_MAIN,
+		harness_note     = "Sibling bench_main.odin defines `main :: proc()`, steps your `step_jump(&y, &vy, ...)` across 120 simulated frames plus a 0.5s lag spike — press T to inspect it.",
+		starter_code     = M8_STARTER,
+		solution_code    = M8_SOLUTION,
+		lines            = {
 			{5, `JUMP_VEL :: f32(-220.0)`, "spring_knob", "`::` binds a compile-time `f32` constant. On screen, Y grows DOWNWARD — so negative velocity shoots UP! Change `-220.0` into the sweet spot `-360.0` to `-540.0` (e.g. `-420.0`), or try `-1500.0` to bonk the lamp!", "Evaluated by the real Odin compiler — even expressions like `-360 * 4` work!"},
 			{6, `GRAVITY  :: f32(980.0)`, "gravity_dial", "Downward pull in pixels per second squared (`f32`). Keep around `600.0` to `1400.0` to pass — or try `0.0` for Zero-G floating and `3000.0` for lead-brick thuds!", "Unified with `starter-project/workshop_tuning.odin` for 1-click native Raylib launch."},
 			{8, `step_jump :: proc(y, vy: ^f32, raw_dt: f32, jump_pressed: bool) {`, "dt_clamp", "`y, vy: ^f32` are pointers to two `f32` numbers (vertical position & velocity) so `step_jump` can update them directly via `vy^` and `y^`, while `jump_pressed` is a `bool` (`true`/`false`).", "Sharing `^f32` across `y, vy` keeps physics signatures compact."},
-			{9, `	dt := min(raw_dt, 0.05)`, "dt_clamp", "`:=` creates a clamped delta-time (`dt` in seconds, capped at `0.05` = 50ms) so dragging the game window never creates a giant physics step that tunnels through floors.", "Essential real-world game loop safety guard."},
+			{9, `	dt := min(raw_dt, 0.05)`, "dt_clamp", "Built-in `min(a, b)` clamps delta-time to at most `0.05`s (50ms). Notice `0.05` is an untyped numeric literal that automatically adapts to `raw_dt`'s `f32` type without an explicit `f32(0.05)` cast!", "Essential real-world game loop safety guard so window drags never tunnel through floors."},
 			{10, `	if jump_pressed || rl.IsKeyPressed(.SPACE) {`, "space_key", "`||` means OR, and `.SPACE` uses leading-dot `enum` inference — Odin already knows `rl.IsKeyPressed` expects a `KeyboardKey`, so you skip writing `rl.KeyboardKey.SPACE`!", "Zero repetitive enum prefixes across Raylib calls."},
 			{11, `		vy^ = JUMP_VEL`, "spring_knob", "For a plain number pointer (`^f32`), putting the caret AFTER the name (`vy^`) writes through the brass wire into the real velocity variable!", "Use `ptr^` for plain value pointers; struct pointers auto-deref with `c.hp`."},
-			{13, `	vy^ += GRAVITY * dt`, "gravity_dial", "Adds downward gravity each frame, and line 14 moves Catbot's height by `vy^ * dt`. Click Edit Code -> to boost `JUMP_VEL` to `f32(-420.0)` and press RUN!", "Multiplying by `dt` keeps jump height identical on 60 Hz and 144 Hz screens."},
+			{13, `	vy^ += GRAVITY * dt`, "gravity_dial", "Adds downward gravity (`GRAVITY * dt`) into Catbot's vertical velocity each frame.", "Multiplying by `dt` keeps jump height identical on 60 Hz and 144 Hz screens."},
+			{14, `	y^ += vy^ * dt`, "gravity_dial", "Integrates velocity into Catbot's Y position (`y^`). Click Edit Code -> to boost `JUMP_VEL` to `f32(-420.0)` and press RUN!", "Both `vy^` and `y^` mutate the caller's variables directly through `^f32` pointers."},
 		},
-		dares         = {
+		dares            = {
 			{id = "lamp_bonk", label = "Dare: `JUMP_VEL :: -1500`", code = M8_DARE_LAMP_BONK, hint = "Rocket Catbot straight into the swinging brass desk lamp!"},
 			{id = "desk_squash", label = "Dare: `JUMP_VEL :: 300`", code = M8_DARE_SQUASH, hint = "Positive Y velocity squashes Catbot flat into the walnut desk!"},
 			{id = "zero_g", label = "Dare: `GRAVITY :: 0`", code = M8_DARE_ZERO_G, hint = "Cut gravity completely for upside-down Zero-G workshop floating!"},
 			{id = "lead_brick", label = "Dare: `GRAVITY :: 3000`", code = M8_DARE_LEAD, hint = "Turn Catbot into a heavy lead brick!"},
 		},
-		beat          = Level_Beat{
+		beat             = Level_Beat{
 			id                  = "m8-physics",
 			kind                = "practise",
 			intended_difficulty = 2,
@@ -1088,42 +1117,44 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		},
 	},
 	{
-		id            = "m9-sprites",
-		number        = 9,
-		act           = 2,
-		title         = "Zoetrope Sprite Slicing",
-		subtitle      = "`DrawTexturePro` `srcrec`/`dstrec`/`origin` & negative-width mirror",
-		badge         = "ACT II · M9",
-		file_name     = "sprites.odin",
-		minutes       = 12,
-		harness_mode  = .Tracking_Harness,
-		toy_kind      = "zoetrope_sprites",
-		uses_mock_rl  = true,
-		can_launch_rl = true,
-		launch_kind   = "platformer",
-		goal_summary  = "Catbot moonwalks backward when facing left — in 2 Edit & Run, set `flip: f32 = facing_left ? -1 : 1` and use `32 * flip` in `src`, then RUN.",
-		stage_hint    = "Catbot moonwalks left — flip src width with 32 * flip in 2 Edit & Run, then RUN!",
-		starter_code  = M9_STARTER,
-		solution_code = M9_SOLUTION,
-		lines         = {
+		id               = "m9-sprites",
+		number           = 9,
+		act              = 2,
+		title            = "Zoetrope Sprite Slicing",
+		subtitle         = "`DrawTexturePro` `srcrec`/`dstrec`/`origin` & negative-width mirror",
+		badge            = "ACT II · M9",
+		file_name        = "sprites.odin",
+		minutes          = 12,
+		harness_mode     = .Tracking_Harness,
+		toy_kind         = "zoetrope_sprites",
+		uses_mock_rl     = true,
+		can_launch_rl    = true,
+		launch_kind      = "platformer",
+		goal_summary     = "Catbot moonwalks backward when facing left — in 2 Edit & Run, set `flip: f32 = facing_left ? -1 : 1` and use `32 * flip` in `src`, then RUN.",
+		stage_hint       = "Catbot moonwalks left — flip src width with 32 * flip in 2 Edit & Run, then RUN!",
+		raw_harness_main = HARNESS_M9_MAIN,
+		harness_note     = "Sibling bench_main.odin defines `main :: proc()` and calls `draw_catbot_sprite(...)` facing right (`false`) and facing left (`true`) — press T to inspect it.",
+		starter_code     = M9_STARTER,
+		solution_code    = M9_SOLUTION,
+		lines            = {
 			{5, `draw_catbot_sprite :: proc(sheet: rl.Texture2D, frame, row: int, pos: rl.Vector2, facing_left: bool) {`, "zoetrope_drum", "Takes the sprite sheet `struct`, integer cell coordinates (`frame, row: int`), screen position (`pos`), and a `bool` (`facing_left`) telling us whether to mirror Catbot left.", "Odin checks every parameter is used unless discarded with `_ = ...`."},
-			{6, `	_ = facing_left`, "zoetrope_drum", "Bug alert! `_ = facing_left` throws away the facing direction so Catbot moonwalks backward. Replace this line with `flip: f32 = facing_left ? -1 : 1`!", "Odin supports C-style ternary `cond ? a : b` for crisp inline choices."},
-			{7, `	src := rl.Rectangle{f32(frame * 32), f32(row * 32), 32, 32}`, "zoetrope_drum", "Cuts one 32x32 frame out of the sheet using `f32(...)` casts. Change the width from `32` to `32 * flip` so Raylib mirrors Catbot horizontally when `facing_left` is `true`!", "Raylib mirrors UVs automatically when `srcrec.width` is negative."},
-			{8, `	dst := rl.Rectangle{pos.x, pos.y, 48, 48}`, "stage_frame", "Places and scales the sprite on screen at `(pos.x, pos.y)` with width `48` and height `48` (keep `dst` positive!). Try `320, 320` for Kaiju Catbot!", "Separating `src` and `dst` lets crisp 32x32 pixel art scale to any screen size."},
-			{9, `	origin := rl.Vector2{24, 48}`, "foot_pivot", "Anchors the sprite at Catbot's feet (`width/2 = 24`, `height = 48`) so Catbot stands flush on platforms and stays centered when flipping left/right.", "Without a foot origin, sprites anchor at their top-left corner."},
+			{6, `	_ = facing_left`, "zoetrope_drum", "Bug alert! `_ = facing_left` explicitly discards the unused parameter so Catbot moonwalks backward. Replace it with Odin's inline ternary `cond ? a : b`: `flip: f32 = facing_left ? -1 : 1`!", "Odin supports both `cond ? a : b` and Python-style `a if cond else b` for crisp inline choices."},
+			{7, `	src := rl.Rectangle{f32(frame * 32), f32(row * 32), 32, 32}`, "zoetrope_drum", "Positional `rl.Rectangle{x, y, width, height}` literal: `frame * 32` is typed `int` so it needs `f32(...)`, while untyped literals `32, 32` adapt to `f32` automatically. Change width `32` to `32 * flip` to mirror left!", "Raylib mirrors UVs automatically when `srcrec.width` is negative."},
+			{8, `	dst := rl.Rectangle{pos.x, pos.y, 48, 48}`, "stage_frame", "Places and scales the sprite on screen at `(pos.x, pos.y)` using untyped literals `48, 48` (keep `dst` positive!). Try `320, 320` for Kaiju Catbot!", "Separating `src` and `dst` lets crisp 32x32 pixel art scale to any screen size."},
+			{9, `	origin := rl.Vector2{24, 48}`, "foot_pivot", "Positional `rl.Vector2{x, y}` with untyped literals `24, 48` anchors the sprite at Catbot's feet (`width/2`, `height`) so Catbot stands flush on platforms and stays centered when flipping.", "Without a foot origin, sprites anchor at their top-left corner."},
 			{10, `	rl.DrawTexturePro(sheet, src, dst, origin, 0, rl.WHITE)`, "lens_draw", "Renders the sliced frame with foot pivot, `0` rotation, and `rl.WHITE` tint. Click Edit Code -> to add `flip` and `32 * flip`, then press RUN!", "Open Raylib (D) in the topbar to read the real `vendor/raylib/raylib.odin` signature!"},
 		},
-		dares         = {
+		dares            = {
 			{id = "unflipped", label = "Run Moonwalk Bug", code = M9_STARTER, hint = "Watch Catbot run left without flipping `srcrec.width`!"},
 			{id = "giant", label = "Dare: Kaiju Catbot (320×320)", code = M9_DARE_GIANT, hint = "Scale `dst` up to 320×320!"},
 		},
-		source_dive   = Source_Dive{
+		source_dive      = Source_Dive{
 			title   = "Real Odin `vendor/raylib/raylib.odin` Signature",
 			path    = "vendor/raylib/raylib.odin:1495",
 			excerpt = M9_SOURCE_DIVE_EXCERPT,
 			note    = "Because Raylib ships inside Odin's `vendor:` collection, you can jump straight to its source to check parameter order and structs.",
 		},
-		beat          = Level_Beat{
+		beat             = Level_Beat{
 			id                  = "m9-sprites",
 			kind                = "practise",
 			intended_difficulty = 3,
@@ -1134,35 +1165,38 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		},
 	},
 	{
-		id            = "m10-camera",
-		number        = 10,
-		act           = 2,
-		title         = "Camera2D & Reverse Erase",
-		subtitle      = "`GetScreenToWorld2D` + `#reverse for` + `unordered_remove`",
-		badge         = "ACT II · M10",
-		file_name     = "camera.odin",
-		minutes       = 12,
-		harness_mode  = .Tracking_Harness,
-		toy_kind      = "camera_editor",
-		uses_mock_rl  = true,
-		can_launch_rl = true,
-		launch_kind   = "platformer",
-		goal_summary  = "Forward erase skips an overlapping brick — in 2 Edit & Run, replace lines 16-17 with `#reverse for p, i in plats {`, then click RUN.",
-		stage_hint    = "Overlapping brick gets skipped — use #reverse for p, i in plats in 2 Edit & Run, then RUN!",
-		starter_code  = M10_STARTER,
-		solution_code = M10_SOLUTION,
-		lines         = {
+		id               = "m10-camera",
+		number           = 10,
+		act              = 2,
+		title            = "Camera2D & Reverse Erase",
+		subtitle         = "`GetScreenToWorld2D` + `#reverse for` + `unordered_remove`",
+		badge            = "ACT II · M10",
+		file_name        = "camera.odin",
+		minutes          = 12,
+		harness_mode     = .Tracking_Harness,
+		toy_kind         = "camera_editor",
+		uses_mock_rl     = true,
+		can_launch_rl    = true,
+		launch_kind      = "platformer",
+		goal_summary     = "Forward erase skips an overlapping brick — in 2 Edit & Run, replace the forward `for` loop with `#reverse for p, i in plats {`, then click RUN.",
+		stage_hint       = "Overlapping brick gets skipped — use #reverse for p, i in plats in 2 Edit & Run, then RUN!",
+		provided_types   = HARNESS_M10_STATE,
+		raw_harness_main = HARNESS_M10_MAIN,
+		harness_note     = "Sibling bench_state.odin declares `Rect :: struct { x, y, w, h: f32 }`; sibling bench_main.odin stacks two overlapping bricks and calls `erase_platforms_at(...)` — press T to inspect both.",
+		starter_code     = M10_STARTER,
+		solution_code    = M10_SOLUTION,
+		lines            = {
 			{6, `	return rl.Camera2D{`, "brass_lens", "Builds a `Camera2D` `struct` centered at `{480, 270}` with `zoom = 1.0`. Always set `zoom` > `0` (`1.0` = normal, `4.5` = microscope!) because Odin zero-initializes omitted fields to `0.0`.", "Named struct initializers (`offset = ...`) keep camera setup crystal clear."},
-			{13, `erase_platforms_at :: proc(plats: ^[dynamic]Rect, cam: rl.Camera2D, mouse_screen: rl.Vector2) -> int {`, "crosshair", "Accepts a pointer (`^[dynamic]Rect`) to the growable platform list so `unordered_remove` can shrink the real list, plus the `Camera2D` and mouse coordinates, returning `-> int` count erased.", "A pointer to a `[dynamic]T` lets a procedure append or remove items in the caller's list."},
+			{13, `erase_platforms_at :: proc(plats: ^[dynamic]Rect, cam: rl.Camera2D, mouse_screen: rl.Vector2) -> int {`, "crosshair", "Accepts a pointer (`^[dynamic]Rect` — `Rect` is declared in `bench_state.odin`, press `T`) so `unordered_remove` can shrink the caller's list, returning `-> int` count erased.", "A pointer to a `[dynamic]T` lets a procedure append or remove items in the caller's list."},
 			{14, `	pt := rl.GetScreenToWorld2D(mouse_screen, cam)`, "crosshair", "`GetScreenToWorld2D` translates raw mouse screen pixels into exact world coordinates, automatically accounting for camera pan and `zoom`.", "Essential for any level editor or mouse-aimed game."},
-			{16, `	for i := 0; i < len(plats); i += 1 {`, "sweeper_arm", "Bug alert! Looping forward skips the brick swapped into slot `i` by `unordered_remove`! Replace lines 16-17 with `#reverse for p, i in plats {`.", "Odin's `#reverse for` directive walks backwards from the tail so swap-removal is O(1) and bug-free."},
-			{19, `			unordered_remove(plats, i)`, "sweeper_arm", "Deletes slot `i` in O(1) by moving the tail element into index `i`. Walking backwards with `#reverse for` guarantees the moved element was already checked! Click Edit Code -> to fix line 16.", "Faster than shifting every remaining element in a large game entity array."},
+			{16, `	for i := 0; i < len(plats); i += 1 {`, "sweeper_arm", "This 3-clause C-style `for init; cond; post` loop skips the brick swapped into slot `i` by `unordered_remove`! Replace it (and `p := plats[i]`) with `#reverse for p, i in plats {` — watch the order: Odin puts **value first, index second** (`p, i`, opposite of Go's `i, p`)!", "Odin's `#reverse for val, idx in slice` walks backwards from the tail so swap-removal is O(1) and bug-free."},
+			{19, `			unordered_remove(plats, i)`, "sweeper_arm", "Deletes slot `i` in O(1) by moving the tail element into index `i`. Walking backwards with `#reverse for p, i in plats` guarantees the moved element was already checked!", "Faster than shifting every remaining element in a large game entity array."},
 		},
-		dares         = {
+		dares            = {
 			{id = "skip_bug", label = "Run Forward-Skip Bug", code = M10_STARTER, hint = "Watch forward iteration leave an overlapping brick behind!"},
 			{id = "microscope", label = "Dare: Microscope Zoom (4.5×)", code = M10_DARE_MICROSCOPE, hint = "Zoom the brass lens way in at 4.5×!"},
 		},
-		beat          = Level_Beat{
+		beat             = Level_Beat{
 			id                  = "m10-camera",
 			kind                = "twist",
 			intended_difficulty = 3,
@@ -1173,33 +1207,36 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		},
 	},
 	{
-		id            = "m11-arena",
-		number        = 11,
-		act           = 2,
-		title         = "Arenas & The Implicit Context",
-		subtitle      = "`context`, `context.temp_allocator`, `free_all`, and `core:mem/virtual` Arena",
-		badge         = "ACT II · M11",
-		file_name     = "arena.odin",
-		minutes       = 15,
-		harness_mode  = .Tracking_Harness,
-		toy_kind      = "arena_tubes",
-		uses_mock_rl  = false,
-		can_launch_rl = true,
-		launch_kind   = "platformer",
-		goal_summary  = "Both tubes leak (192 B heap + 128 B temp) — in 2 Edit & Run, allocate `tiles` from a `virtual.Arena` (`defer` destroy) and add `defer free_all(context.temp_allocator)`, then RUN.",
-		stage_hint    = "192 B heap + 128 B temp leaking — use virtual.Arena & free_all(temp_allocator), then RUN!",
-		starter_code  = M11_STARTER,
-		solution_code = M11_SOLUTION,
-		lines         = {
+		id               = "m11-arena",
+		number           = 11,
+		act              = 2,
+		title            = "Arenas & The Implicit Context",
+		subtitle         = "`context`, `context.temp_allocator`, `free_all`, and `core:mem/virtual` Arena",
+		badge            = "ACT II · M11",
+		file_name        = "arena.odin",
+		minutes          = 15,
+		harness_mode     = .Tracking_Harness,
+		toy_kind         = "arena_tubes",
+		uses_mock_rl     = false,
+		can_launch_rl    = true,
+		launch_kind      = "platformer",
+		goal_summary     = "Both tubes leak (192 B heap + 128 B temp) — in 2 Edit & Run, allocate `tiles` from a `virtual.Arena` (`defer` destroy) and add `defer free_all(context.temp_allocator)`, then RUN.",
+		stage_hint       = "192 B heap + 128 B temp leaking — use virtual.Arena & free_all(temp_allocator), then RUN!",
+		raw_harness_main = HARNESS_M11_MAIN,
+		harness_note     = "Sibling bench_main.odin swaps both `context.allocator` and `context.temp_allocator` for `Tracking_Allocator`s before calling `build_workshop_frame(24)` — press T to inspect it.",
+		starter_code     = M11_STARTER,
+		solution_code    = M11_SOLUTION,
+		lines            = {
 			{3, `import "core:mem/virtual"`, "heap_tube", "Imports Odin's virtual memory arena package (`virtual.Arena`). An arena lets you allocate many slices cheaply and wipe ALL of them at once with one `defer virtual.arena_destroy(&arena)` call.", "Games group level or per-frame memory into arenas instead of thousands of individual frees."},
-			{6, `	tiles := make([]int, tile_count, context.allocator)`, "heap_tube", "Leak #1 (192 B)! Allocating 24 `int`s on `context.allocator` without freeing leaks every frame. Instead, init `arena: virtual.Arena` and allocate `tiles` from `virtual.arena_allocator(&arena)`!", "Every Odin `proc` silently receives `context` carrying both `context.allocator` and `context.temp_allocator`."},
+			{6, `	tiles := make([]int, tile_count, context.allocator)`, "heap_tube", "Leak #1 (192 B)! Allocating 24 `int`s on `context.allocator` without freeing leaks every frame. Instead, use `if init; cond` (`if err := virtual.arena_init_growing(&arena); err != nil { return 0 }`), `defer virtual.arena_destroy(&arena)`, and allocate `tiles` from `virtual.arena_allocator(&arena)`!", "Odin's `if init; cond` scopes `err` tightly to the `if` statement, just like Go."},
 			{7, `	scratch := make([]byte, 128, context.temp_allocator)`, "temp_tube", "Leak #2 (128 B)! `context.temp_allocator` is Odin's fast scratchpad for throwaway data. Add `defer free_all(context.temp_allocator)` to flush it cleanly when the proc returns!", "Our Odin HTTP server uses this exact `virtual.Arena` + `free_all(context.temp_allocator)` pattern per request!"},
-			{12, `	_ = virtual.Arena{}`, "heap_tube", "Placeholder keeping `virtual` imported. Click Edit Code -> to replace it with `arena: virtual.Arena`, `virtual.arena_init_growing(&arena)`, `defer virtual.arena_destroy(&arena)`, and `defer free_all(context.temp_allocator)`!", "Once both allocators are cleaned up, both Vacuum Tubes drop to 0 B leaked."},
+			{11, `	scratch[0] = u8(tile_count & 0xFF)`, "temp_tube", "Bitwise AND (`& 0xFF`) masks the lowest 8 bits, and `u8(...)` explicitly narrows the `int` into a `byte` (`u8`) — Odin never silently truncates integers.", "Explicit narrowing casts make byte/pixel conversions self-documenting."},
+			{12, `	_ = virtual.Arena{}`, "heap_tube", "Empty struct literal `{}` zero-initializes a temporary `virtual.Arena`, discarded with `_ =` to keep the import active. Replace it with a real `arena: virtual.Arena` + `defer virtual.arena_destroy(&arena)` and `defer free_all(context.temp_allocator)`!", "Once both allocators are cleaned up, both Vacuum Tubes drop to 0 B leaked."},
 		},
-		dares         = {
+		dares            = {
 			{id = "leaky_frame", label = "Run Dual-Leak Starter", code = M11_STARTER, hint = "See BOTH heap and temp Vacuum Tubes report exact leaked bytes!"},
 		},
-		beat          = Level_Beat{
+		beat             = Level_Beat{
 			id                  = "m11-arena",
 			kind                = "test",
 			intended_difficulty = 4,
@@ -1210,28 +1247,31 @@ MISSIONS_ACT1_2 := [12]Mission_Spec{
 		},
 	},
 	{
-		id            = "m12-finale",
-		number        = 12,
-		act           = 2,
-		title         = "Grand Brass Cartridge Finale",
-		subtitle      = "`union #no_nil`, `distinct` IDs, `bit_set`, `#soa`, and `{idx, gen}` Handles",
-		badge         = "ACT II · M12",
-		file_name     = "finale.odin",
-		minutes       = 15,
-		harness_mode  = .Tracking_Harness,
-		toy_kind      = "grand_finale",
-		uses_mock_rl  = false,
-		can_launch_rl = true,
-		launch_kind   = "platformer",
-		goal_summary  = "A stale handle is hijacking slot 0 — in 2 Edit & Run, add `|| w.drones[h.idx].gen != h.gen` on line 19 to reject old `{idx, gen}` handles, then RUN.",
-		stage_hint    = "Stale handle hijacks slot 0 — check w.drones[h.idx].gen != h.gen on line 19, then RUN!",
-		starter_code  = M12_STARTER,
-		solution_code = M12_SOLUTION,
-		lines         = {
-			{4, `	switch _ in s {`, "switchboard", "`s` has type `Game_Screen :: union #no_nil` (always one of Title, Playing, or Victory — never `nil`). Switching on it makes Odin verify at compile time that every screen variant is handled!", "Use `#partial switch` only when intentionally matching a subset of variants."},
-			{15, `resolve_drone :: proc(w: ^Finale_World, h: Entity_Handle) -> (slot: u32, ok: bool) {`, "slot_shield", "Looks up a drone using a `{idx, gen}` generational handle (`u32` unsigned index + version counter) and returns `(slot: u32, ok: bool)` so callers safely check `ok`.", "Generational handles eliminate dangling pointers without garbage collection."},
-			{19, `	if !w.drones[h.idx].alive {`, "slot_shield", "Bug alert! Checking only `alive` lets an old handle hijack a brand-new drone that reused slot 0! Update line 19 to `if !w.drones[h.idx].alive || w.drones[h.idx].gen != h.gen {`.", "When slot 0 recycles, its `gen` increments (1 -> 3), rejecting stale handles cleanly."},
-			{30, `		w.sparks[w.spark_count] = Spark{x = f32(i * 4), y = 120, life = 0.5, active = true}`, "soa_emitter", "`w.sparks` uses `#soa[MAX_SPARKS]Spark` (Structure of Arrays) for cache-friendly particle bursts! Click Edit Code -> to fix line 19 and launch the finale!", "Combines data-oriented game architecture with clean, readable Odin syntax."},
+		id               = "m12-finale",
+		number           = 12,
+		act              = 2,
+		title            = "Grand Brass Cartridge Finale",
+		subtitle         = "`union #no_nil`, `distinct` IDs, `bit_set`, `#soa`, and `{idx, gen}` Handles",
+		badge            = "ACT II · M12",
+		file_name        = "finale.odin",
+		minutes          = 15,
+		harness_mode     = .Tracking_Harness,
+		toy_kind         = "grand_finale",
+		uses_mock_rl     = false,
+		can_launch_rl    = true,
+		launch_kind      = "platformer",
+		goal_summary     = "A stale handle is hijacking slot 0 — in 2 Edit & Run, add `|| w.drones[h.idx].gen != h.gen` in `resolve_drone` to reject old `{idx, gen}` handles, then RUN.",
+		stage_hint       = "Stale handle hijacks slot 0 — check w.drones[h.idx].gen != h.gen in resolve_drone, then RUN!",
+		provided_types   = HARNESS_M12_STATE,
+		raw_harness_main = HARNESS_M12_MAIN,
+		harness_note     = "Sibling bench_state.odin defines `distinct` IDs (`Player_Id`, `Drone_Id`), `Status_Mask :: bit_set[Status_Flag; u8]`, `Game_Screen :: union #no_nil`, `#soa[MAX_SPARKS]Spark`, and `[dynamic; 16]Spark`; sibling bench_main.odin also demonstrates compile-time `when ODIN_DEBUG` — press T to inspect both.",
+		starter_code     = M12_STARTER,
+		solution_code    = M12_SOLUTION,
+		lines            = {
+			{4, `	switch _ in s {`, "switchboard", "`switch _ in s` matches the active variant of `Game_Screen :: union #no_nil` (see `bench_state.odin`, press `T`) without binding its payload — write `switch v in s` whenever you also want the typed payload value `v`! Odin verifies every variant is handled.", "Use `#partial switch` only when intentionally matching a subset of variants."},
+			{15, `resolve_drone :: proc(w: ^Finale_World, h: Entity_Handle) -> (slot: u32, ok: bool) {`, "slot_shield", "Resolves a `{idx, gen}` handle inside `Finale_World` — open **Harness (`T`)** to see its `distinct u32` IDs (`Player_Id`/`Drone_Id`), `bit_set[Status_Flag; u8]`, `#soa` array, and fixed-cap `[dynamic; 16]` burst queue!", "Generational handles eliminate dangling pointers without garbage collection."},
+			{19, `	if !w.drones[h.idx].alive {`, "slot_shield", "Bug alert! Checking only `alive` lets an old handle hijack a brand-new drone that reused slot 0! Update this guard to `if !w.drones[h.idx].alive || w.drones[h.idx].gen != h.gen {`.", "When slot 0 recycles, its `gen` increments (`1 -> 3`), rejecting stale handles cleanly."},
+			{30, `		w.sparks[w.spark_count] = Spark{x = f32(i * 4), y = 120, life = 0.5, active = true}`, "soa_emitter", "`w.sparks` uses `#soa[MAX_SPARKS]Spark` (Structure of Arrays) for cache-friendly bursts, and `bench_main.odin` (press `T`) uses compile-time `when ODIN_DEBUG` to branch on debug builds! Click Edit Code -> to fix `resolve_drone`.", "Combines data-oriented game architecture with clean, readable Odin syntax."},
 		},
 		dares         = {
 			{id = "aba_bug", label = "Run ABA Stale-Handle Bug", code = M12_STARTER, hint = "Watch a stale drone handle hijack a newly spawned brass drone in slot 0!"},

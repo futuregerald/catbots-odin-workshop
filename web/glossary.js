@@ -136,15 +136,15 @@ alive: bool       // guaranteed to be false`,
     meaning:
       'Stores whole counting numbers with no decimal point — positive, zero, or negative. On 64-bit computers (Mac/PC), `int` is 64 bits wide and is the default type for counts, scores, loop indices, and array lengths.',
     validInputs:
-      'Whole numbers only: `0`, `6`, `14`, `-10`, `25000`, `1_000_000`. Underscores are allowed for readability. Never write a decimal point like `8.0` for an `int`.',
+      'Whole numbers only: `0`, `6`, `14`, `-10`, `25000`, `1_000_000`, or built-in type limits like `max(int)`. Underscores are allowed for readability. Never write a decimal point like `8.0` for an `int`.',
     example: `fuel: int = 14
 coins: int = 8
 total := fuel + coins // 22 (int)`,
     gotcha:
       'You cannot directly multiply or add an `int` with an `f32` decimal! Wrap the integer in `f32(fuel)` first.',
-    missions: ['M2', 'M3', 'M4', 'M5', 'M6', 'M9', 'M10', 'M11', 'M12', 'M23', 'M25'],
+    missions: ['M2', 'M3', 'M4', 'M5', 'M6', 'M9', 'M10', 'M11', 'M12', 'M14', 'M16', 'M23', 'M25'],
     docsUrl: 'https://odin-lang.org/docs/overview/#basic-types',
-    aliases: ['int', 'i32', 'i64'],
+    aliases: ['int', 'i32', 'i64', 'max(int)'],
   },
   {
     id: 'f32',
@@ -162,7 +162,7 @@ charge := f32(14 + 8) * scale // 99.0 as f32`,
       'If you write `scale := 4.5` without `: f32`, Odin defaults untyped decimal variables to `f64`! Write `scale: f32 = 4.5` or `f32(4.5)` when matching `f32` math or Raylib.',
     missions: ['M2', 'M5', 'M8', 'M9', 'M10', 'M12', 'M15', 'M16'],
     docsUrl: 'https://odin-lang.org/docs/overview/#basic-types',
-    aliases: ['f32', '-> f32'],
+    aliases: ['f32', '-> f32', 'clamp'],
   },
   {
     id: 'f64',
@@ -170,14 +170,14 @@ charge := f32(14 + 8) * scale // 99.0 as f32`,
     title: '64-Bit High-Precision Decimal',
     category: 'Types',
     meaning:
-      'A double-precision floating-point decimal with ~15 digits of accuracy. Odin picks `f64` when you declare a decimal variable with `:=` and no explicit type, and it is ideal for timers, telemetry, and scientific math.',
+      'A double-precision floating-point decimal with ~15 digits of accuracy. Odin picks `f64` when you declare a decimal variable with `:=` and no explicit type, and it is ideal for timers, rate-limit token buckets, telemetry, and scientific math.',
     validInputs:
-      'Decimal literals like `3.1415926535`, `0.0001`, `-120.5`, or casts like `f64(charge)`.',
+      'Decimal literals like `3.1415926535`, `0.0001`, `-120.5`, built-ins like `clamp(val, lo, hi)`, or casts like `f64(charge)`.',
     example: `pi := 3.14159265358979 // inferred as f64
 wide := f64(f32(4.5))  // explicit conversion from f32 to f64`,
     gotcha:
       'Odin will not silently mix `f32` and `f64` in the same expression. Cast explicitly with `f32(x)` or `f64(x)`.',
-    missions: ['M2', 'M8', 'M10'],
+    missions: ['M2', 'M8', 'M10', 'M26'],
     docsUrl: 'https://odin-lang.org/docs/overview/#basic-types',
     aliases: ['f64'],
   },
@@ -206,18 +206,19 @@ wide := f64(f32(4.5))  // explicit conversion from f32 to f64`,
     title: 'True / False Switch (`bool`)',
     category: 'Types',
     meaning:
-      'A simple yes/no switch that can hold only two values: `true` or `false`. Used for `if` conditions, key presses, alive flags, and success checks (`ok: bool`).',
+      'A simple yes/no switch that can hold only two values: `true` or `false`. Used for `if` conditions, inline ternaries (`a if cond else b` or `cond ? a : b`), key presses, alive flags, and success checks (`ok: bool`).',
     validInputs:
-      'Only `true`, `false`, or comparisons like `charge >= 100.0`, `!coin.collected`, and `a && b`.',
+      'Only `true`, `false`, comparisons like `charge >= 100.0`, `!coin.collected`, `a && b`, or inline expressions like `a if c else b`.',
     example: `facing_left: bool = true
+flip: f32 = -1 if facing_left else 1
 if !coin.collected && coin.x <= 80.0 {
 \tcoin.collected = true
 }`,
     gotcha:
       'Unlike C or JavaScript, Odin does NOT let you write `if count` on a number. Always write an explicit boolean test like `if count > 0`.',
-    missions: ['M5', 'M7', 'M8', 'M9', 'M12'],
+    missions: ['M5', 'M7', 'M8', 'M9', 'M12', 'M23'],
     docsUrl: 'https://odin-lang.org/docs/overview/#basic-types',
-    aliases: ['bool', 'true', 'false'],
+    aliases: ['bool', 'true', 'false', 'a if c else b', 'a if cond else b', 'cond ? a : b'],
   },
   {
     id: 'string',
@@ -225,16 +226,17 @@ if !coin.collected && coin.x <= 80.0 {
     title: 'UTF-8 Text (`string`)',
     category: 'Types',
     meaning:
-      'Odin text string stored as a pointer to UTF-8 bytes plus its exact length. Because it carries its own length, checking `len(s)` is instant and slicing text is safe.',
+      'Odin text string stored as a pointer to UTF-8 bytes plus its exact length. Because it carries its own length, checking `len(s)` is instant and slicing text (`s[:n]`, `s[n:]`) is safe.',
     validInputs:
-      'Double-quoted text `"Meow! Catbot is awake!"` or raw backtick multi-line text `` `raw text` ``.',
+      'Double-quoted text `"Meow! Catbot is awake!"` (supports `\\n`, `\\"`) or raw backtick strings `` `{"status":"draining"}` `` (no backslash escaping needed — great for JSON literals!).',
     example: `greeting := "Meow! Catbot is awake!"
-fmt.println(greeting, len(greeting))`,
+raw_json := \`{"status":"ready"}\`
+fmt.println(greeting, len(raw_json))`,
     gotcha:
       'Odin strings are NOT null-terminated (`\\0`) by default. When calling C/Raylib functions that expect a C string, pass a `cstring` instead.',
-    missions: ['M1', 'M4', 'M6', 'M12', 'M23', 'M24', 'M25'],
+    missions: ['M1', 'M4', 'M6', 'M12', 'M23', 'M24', 'M25', 'M26', 'M27'],
     docsUrl: 'https://odin-lang.org/docs/overview/#string-type',
-    aliases: ['string'],
+    aliases: ['string', 'raw backtick string', 'backtick string'],
   },
   {
     id: 'cstring',
@@ -272,6 +274,24 @@ charge := f32(25.0) + f32(fuel + coins) * scale`,
     missions: ['M2', 'M9', 'M11', 'M12'],
     docsUrl: 'https://odin-lang.org/docs/overview/#type-conversions',
     aliases: ['f32(...)', 'f32()', 'f32(...) cast', 'f32(fuel + coins)', 'f32(25.0)', 'u8(...)'],
+  },
+  {
+    id: 'transmute',
+    term: 'transmute',
+    title: 'Zero-Copy Bit Reinterpretation (`transmute(T)val`)',
+    category: 'Types',
+    meaning:
+      'Reinterprets the exact same memory bytes as a different type of the exact same size with zero copying and zero heap allocation. In Odin, `string` and `[]byte` share the same `{pointer, length}` layout, so `transmute([]byte)sig_hex` hands a read-only byte slice directly to `hex.decode` or `hmac.sum`.',
+    validInputs:
+      '`transmute([]byte)sig_hex` (views a `string` as `[]byte`) or `transmute(u32)float_val` (views 32-bit float bits as `u32`). Source and destination types must have identical byte sizes.',
+    example: `sig_hex := "a1b2c3d4"
+// Zero-copy view of string bytes as []byte (same {ptr, len} layout):
+raw_sig, dec_err := hex.decode(transmute([]byte)sig_hex, context.temp_allocator)`,
+    gotcha:
+      'Never mutate bytes through `transmute([]byte)` on a string literal (literals live in read-only memory). For numeric value conversion (`int` to `f32`), use `f32(x)`, NOT `transmute`.',
+    missions: ['M26'],
+    docsUrl: 'https://odin-lang.org/docs/overview/#transmute',
+    aliases: ['transmute', 'transmute([]byte)', 'transmute([]byte)sig_hex'],
   },
   {
     id: 'proc',
@@ -502,7 +522,7 @@ score += COIN_VALUE[coin.kind]`,
     meaning:
       'A pointer `^Cat` does not hold a copy of a `Cat` — it holds the memory address where the REAL `Cat` lives on the bench. Changing `c.hp` through a `^Cat` pointer updates the original Catbot directly.',
     validInputs:
-      'Put a caret `^` BEFORE the type: `c: ^Cat`, `y, vy: ^f32`, `w: ^Finale_World`. For non-struct pointers like `vy: ^f32`, put `^` AFTER the name (`vy^ = -420.0`) to read or write the number at that address.',
+      'Put a caret `^` BEFORE the type: `c: ^Cat`, `y, vy: ^f32`, `w: ^Finale_World`. For untyped callback payloads like thread-pool `task.data`, Odin uses `rawptr` and casts it back with `(^My_Ctx)(task.data)`. For non-struct pointers like `vy: ^f32`, put `^` AFTER the name (`vy^ = -420.0`) to read or write the number at that address.',
     example: `// Struct pointer: Odin auto-dereferences c.hp for you!
 heal :: proc(c: ^Cat) {
 \tc.hp = c.max_hp
@@ -513,9 +533,9 @@ apply_jump :: proc(vy: ^f32) {
 }`,
     gotcha:
       'Odin uses `^T` for pointer types (NOT C/Go `*T`), and `ptr^` to dereference! Never dereference a `nil` pointer — always check `if ptr != nil` if it might be empty.',
-    missions: ['M4', 'M8', 'M10', 'M12', 'M13', 'M15', 'M16', 'M18', 'M21'],
+    missions: ['M4', 'M8', 'M10', 'M12', 'M13', 'M15', 'M16', 'M18', 'M20', 'M21'],
     docsUrl: 'https://odin-lang.org/docs/overview/#pointers',
-    aliases: ['^T', '^Cat', 'c: ^Cat', '^f32', 'vy^', 'ptr^', 'c.hp'],
+    aliases: ['^T', '^Cat', 'c: ^Cat', '^f32', 'vy^', 'ptr^', 'c.hp', 'rawptr'],
   },
   {
     id: 'address-of',
@@ -1350,7 +1370,7 @@ ep, _ := net.bound_endpoint(sock)
 // Curated 5-7 key clickable brass term pills per mission in Kenji's Workshop Card
 export const MISSION_TERMS = {
   'm1-wake': ['package', 'import', 'const-bind', 'proc', 'string'],
-  'm2-cubbies': ['int', 'f32', 'cast-f32', 'proc', 'arrow-return', 'const-bind', 'zero-init'],
+  'm2-cubbies': ['int', 'f32', 'cast-f32', 'var-infer', 'proc', 'arrow-return', 'const-bind', 'zero-init'],
   'm3-conveyor': ['for', 'range-half-open', 'switch', 'slice', 'arrow-return', 'int'],
   'm4-wire': ['struct', 'pointer', 'address-of', 'proc', 'var-infer'],
   'm5-slices': ['slice', 'for-ptr', 'struct', 'enum', 'enum-array', 'cstring', 'fmt-ctprintf'],
@@ -1377,7 +1397,7 @@ export const MISSION_TERMS = {
   'm23-http-framing': ['http_smuggling', 'slice', 'string', 'for', 'int'],
   'm24-router-arena': ['virtual-arena', 'defer', 'string', 'struct', 'tracking-allocator'],
   'm25-json-contracts': ['or-return', 'union-no-nil', 'struct', 'string', 'int'],
-  'm26-auth-ratelimit': ['hmac_sha256', 'constant_time', 'token_bucket', 'sync_guard', 'temp-allocator'],
+  'm26-auth-ratelimit': ['hmac_sha256', 'constant_time', 'transmute', 'token_bucket', 'sync_guard', 'temp-allocator'],
   'm27-prod-ops': ['graceful_drain', 'ephemeral_port', 'atomic_cas', 'sanitize_address', 'tracking-allocator'],
 };
 
@@ -1410,6 +1430,8 @@ export function resolveInlineTermId(rawCode) {
   }
 
   // 2. Targeted pattern matches for real code fragments in explanations
+  if (txt.includes('transmute')) return 'transmute';
+  if ((txt.startsWith('`') && txt.endsWith('`')) || lower.includes('backtick')) return 'string';
   if (txt.includes('flow_field') || txt.includes('build_flow_field')) return 'flow_field';
   if (txt.includes('frameTags') || txt.includes('Aseprite_Sheet') || txt.includes('aseprite')) return 'aseprite_tags';
   if (txt.includes('SetTextureFilter') || txt === '.POINT') return 'texture_filter_point';
@@ -1426,6 +1448,10 @@ export function resolveInlineTermId(rawCode) {
   if (txt.includes('Token_Bucket') || txt.includes('Retry-After')) return 'token_bucket';
   if (txt.includes('/readyz') || txt.includes('/healthz') || txt.includes('draining') || txt.includes('SIGTERM')) return 'graceful_drain';
   if (txt.includes('bound_endpoint') || txt.includes('listen_tcp') || txt.includes(':0')) return 'ephemeral_port';
+  if (txt.includes('rawptr')) return 'pointer';
+  if (txt.includes('max(int)')) return 'int';
+  if (/\bclamp\s*\(/.test(txt) || lower === 'clamp') return 'f32';
+  if (/\bif\b.*\belse\b/.test(txt)) return 'bool';
   if (/^f32\s*\(/.test(txt)) return 'cast-f32';
   if (/^u8\s*\(/.test(txt) || /^f64\s*\(/.test(txt)) return 'cast-f32';
   if (/^package\b/.test(txt)) return 'package';

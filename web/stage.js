@@ -131,11 +131,27 @@ export class BrassDioramaStage {
     this.m12 = { screen: 'PLAYING', staleRejected: false, liveResolved: true, sparkCount: 0, mode: 'idle', beamT: 0, fireworks: [], speech: '', speechT: 0 };
     this.act3 = createAct3State();
     this.act45 = createAct45State();
+    this._m2LayoutBounds = null;
+    this._resizeObserver = null;
 
     this._bindEvents();
+    this._initResizeObserver();
     this.resize();
     this._lastNow = performance.now();
     this._raf = requestAnimationFrame((now) => this._loop(now));
+  }
+
+  _initResizeObserver() {
+    const parent = this.canvas.parentElement;
+    if (!parent || typeof ResizeObserver === 'undefined') return;
+    this._resizeObserver = new ResizeObserver(() => {
+      this.resize();
+    });
+    this._resizeObserver.observe(parent);
+  }
+
+  getM2LayoutBounds() {
+    return this._m2LayoutBounds;
   }
 
   _bindEvents() {
@@ -198,11 +214,25 @@ export class BrassDioramaStage {
     const parent = this.canvas.parentElement;
     if (!parent) return;
     const rect = parent.getBoundingClientRect();
-    this.dpr = min(window.devicePixelRatio || 1, 2);
-    this.w = max(240, Math.floor(rect.width));
-    this.h = max(200, Math.floor(rect.height));
-    this.canvas.width = Math.floor(this.w * this.dpr);
-    this.canvas.height = Math.floor(this.h * this.dpr);
+    const nextDpr = min(window.devicePixelRatio || 1, 2);
+    const nextW = max(240, Math.floor(rect.width));
+    const nextH = max(200, Math.floor(rect.height));
+    const nextCanvasW = Math.floor(nextW * nextDpr);
+    const nextCanvasH = Math.floor(nextH * nextDpr);
+    if (
+      this.w === nextW &&
+      this.h === nextH &&
+      this.dpr === nextDpr &&
+      this.canvas.width === nextCanvasW &&
+      this.canvas.height === nextCanvasH
+    ) {
+      return;
+    }
+    this.dpr = nextDpr;
+    this.w = nextW;
+    this.h = nextH;
+    this.canvas.width = nextCanvasW;
+    this.canvas.height = nextCanvasH;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
 
@@ -744,10 +774,14 @@ export class BrassDioramaStage {
     const e = this.ctx;
     e.save();
     e.font = `700 ${max(11.5, round(12.5 * sc))}px Georgia, serif`;
-    const maxW = min(this.w - 28, 270 * sc);
+    const maxW = max(90, min(this.w - 28, 270 * sc));
     let shown = text;
-    while (e.measureText(shown).width > maxW - 22 && shown.length > 4) {
-      shown = shown.slice(0, -2) + '...';
+    if (e.measureText(shown).width > maxW - 22) {
+      let cut = text.length;
+      while (cut > 4 && e.measureText(text.slice(0, cut) + '...').width > maxW - 22) {
+        cut -= 1;
+      }
+      shown = text.slice(0, cut) + '...';
     }
     const bw = max(70, e.measureText(shown).width + 24);
     const bh = 30 * sc;
@@ -1274,18 +1308,33 @@ export class BrassDioramaStage {
     const wallH = (this.h * 0.5) | 0;
     const benchBot = (this.h * 0.85) | 0;
     const floorY = (this.h * 0.72) | 0;
-    const sc = max(0.75, min(1.18, min(this.w / 600, this.h / 390)));
+    const pad = max(10, round(this.w * 0.025));
+    const gap = max(10, round(this.w * 0.022));
+    const usableW = this.w - pad * 2;
+    const sc = max(0.55, min(1.15, min(this.w / 620, this.h / 390)));
 
     this._drawBrassBackdrop(nowS, wallH, benchBot);
     const s = this.m2;
     if (s.speechT > 0) s.speechT = max(0, s.speechT - dt);
 
-    // 4 Wooden RAM Cubbies Shelf
-    const shelfX = this.w * 0.1;
-    const shelfW = this.w * 0.48;
-    const shelfY = floorY - 122 * sc;
-    const shelfH = 122 * sc;
-    this._shadow(shelfX + shelfW / 2, floorY + 5 * sc, shelfW * 0.52, 9 * sc);
+    // Non-overlapping horizontal zones inside [pad, this.w - pad]:
+    // 1. Asymmetric Catbot zone on far right (tail left = 52 * catSc, whiskers right = 38 * catSc -> 90 * catSc)
+    const catZoneW = min(100 * sc, usableW * 0.19);
+    const catSc = min(sc * 0.74, catZoneW / 90);
+    const catX = this.w - pad - 38 * catSc;
+
+    // 2. Brass Charge Dial Gauge zone to the left of Catbot
+    const gaugeZoneW = min(116 * sc, usableW * 0.25);
+    const gx = this.w - pad - catZoneW - gap - gaugeZoneW * 0.5;
+    const gr = min(44 * sc, gaugeZoneW * 0.46, (floorY - wallH * 0.35) * 0.48);
+    const gy = floorY - gr - 12 * sc;
+
+    // 3. 4 Wooden RAM Cubbies Shelf on the left
+    const shelfX = pad;
+    const shelfW = max(110, gx - gr - gap - shelfX);
+    const shelfH = round(122 * sc);
+    const shelfY = floorY - shelfH;
+    this._shadow(shelfX + shelfW / 2, floorY + 5 * sc, shelfW * 0.48, 8 * sc);
     this._box(shelfX, shelfY, shelfW, shelfH, 7, '#583A26', PAL.outline, 2.2);
 
     const cubbies = [
@@ -1294,75 +1343,86 @@ export class BrassDioramaStage {
       { id: 'float_cubby', label: 'fuel', val: `${s.fuel}`, kind: 'var', color: s.frost ? PAL.frost : PAL.speaker },
       { id: 'caliper_gauge', label: 'coins', val: `${s.coins}`, kind: 'var', color: PAL.coin },
     ];
-    const cw = (shelfW - 24) / 2;
-    const ch = (shelfH - 22) / 2;
+    const cellPad = max(6, round(8 * sc));
+    const cw = (shelfW - cellPad * 3) / 2;
+    const ch = (shelfH - cellPad * 3) / 2;
+    const cubbyBounds = [];
     cubbies.forEach((cb, i) => {
       const col = i % 2;
       const row = (i / 2) | 0;
-      const cx = shelfX + 8 + col * (cw + 8);
-      const cy = shelfY + 8 + row * (ch + 6);
+      const cx = shelfX + cellPad + col * (cw + cellPad);
+      const cy = shelfY + cellPad + row * (ch + cellPad);
       const active = this.activeToyId === cb.id || this.hoverId === cb.id;
       this._box(cx, cy, cw, ch, 5, '#271A15', active ? '#ECC078' : '#7C5A3B', active ? 2 : 1.4);
 
+      const textMaxW = max(20, cw - 12);
       this.ctx.fillStyle = '#D5BC94';
-      this.ctx.font = `700 ${round(9.5 * sc)}px monospace`;
+      this.ctx.font = `700 ${round(max(8.5, 9.5 * sc))}px monospace`;
       this.ctx.textAlign = 'left';
       this.ctx.textBaseline = 'top';
-      this.ctx.fillText(cb.label, cx + 8, cy + 6);
+      this.ctx.fillText(cb.label, cx + 6, cy + 5, textMaxW);
 
       this.ctx.fillStyle = cb.color;
-      this.ctx.font = `800 ${round(16 * sc)}px monospace`;
+      this.ctx.font = `800 ${round(max(12, 16 * sc))}px monospace`;
       this.ctx.textBaseline = 'bottom';
-      this.ctx.fillText(cb.val, cx + 8, cy + ch - 6);
+      this.ctx.fillText(cb.val, cx + 6, cy + ch - 5, textMaxW);
 
       if (s.frost && (cb.label === 'fuel' || cb.label === 'coins')) {
         // Frost icicles
         this.ctx.fillStyle = 'rgba(142, 216, 248, 0.72)';
         for (let k = 0; k < 5; k++) {
-          const ix = cx + 10 + k * (cw / 5.5);
+          const ix = cx + 6 + k * ((cw - 16) / 5);
           this.ctx.beginPath();
           this.ctx.moveTo(ix, cy);
-          this.ctx.lineTo(ix + 5, cy + 12 + (k % 2) * 6);
-          this.ctx.lineTo(ix + 10, cy);
+          this.ctx.lineTo(ix + 4, cy + 10 + (k % 2) * 5);
+          this.ctx.lineTo(ix + 8, cy);
           this.ctx.closePath();
           this.ctx.fill();
         }
       }
+      cubbyBounds.push({ id: cb.id, label: cb.label, x: cx, y: cy, w: cw, h: ch });
       this.hits.push({ id: cb.id, x: cx, y: cy, w: cw, h: ch, fn: () => this.onToyClick(cb.id) });
     });
 
-    // Brass Charge Dial Gauge on Right
-    const gx = this.w * 0.76;
-    const gy = floorY - 58 * sc;
-    const gr = 46 * sc;
-    this._shadow(gx, floorY + 4 * sc, 42 * sc, 8 * sc);
-    this._box(gx - 22 * sc, floorY - 22 * sc, 44 * sc, 22 * sc, 4, PAL.benchFront, PAL.outline, 2);
+    // Brass Charge Dial Gauge
+    const pedW = min(44 * sc, gr);
+    this._shadow(gx, floorY + 4 * sc, min(40 * sc, gr * 0.92), 7 * sc);
+    this._box(gx - pedW / 2, floorY - 22 * sc, pedW, 22 * sc, 4, PAL.benchFront, PAL.outline, 2);
     this._circ(gx, gy, gr, '#251B18', PAL.key, 3.5);
-    this._circ(gx, gy, gr - 6 * sc, '#1A1312', '#6E5238', 1.4);
+    this._circ(gx, gy, max(4, gr - 6 * sc), '#1A1312', '#6E5238', 1.4);
 
     // Dial arc
     const pct = max(0, min(1.25, s.charge / 100));
     this.ctx.beginPath();
-    this.ctx.arc(gx, gy, gr - 12 * sc, PI * 0.78, PI * 0.78 + PI * 1.44 * min(1, pct));
+    this.ctx.arc(gx, gy, max(4, gr - 11 * sc), PI * 0.78, PI * 0.78 + PI * 1.44 * min(1, pct));
     this.ctx.strokeStyle = s.frost ? PAL.frost : s.charge >= 100 ? PAL.emerald : PAL.key;
-    this.ctx.lineWidth = 6 * sc;
+    this.ctx.lineWidth = max(3, 5.5 * sc);
     this.ctx.lineCap = 'round';
     this.ctx.stroke();
 
     // Needle
     const nang = PI * 0.78 + PI * 1.44 * pct;
-    this._line(gx, gy, gx + cos(nang) * (gr - 16 * sc), gy + sin(nang) * (gr - 16 * sc), '#FFE49E', 2.8);
-    this._circ(gx, gy, 5 * sc, PAL.key, PAL.outline, 1.5);
+    const needleLen = max(6, gr - 15 * sc);
+    this._line(gx, gy, gx + cos(nang) * needleLen, gy + sin(nang) * needleLen, '#FFE49E', 2.6);
+    this._circ(gx, gy, max(3, 4.8 * sc), PAL.key, PAL.outline, 1.5);
 
     this.ctx.fillStyle = '#F5DFB8';
-    this.ctx.font = `800 ${round(11 * sc)}px monospace`;
+    this.ctx.font = `800 ${round(max(9, 11 * sc))}px monospace`;
     this.ctx.textAlign = 'center';
     this.ctx.textBaseline = 'middle';
-    this.ctx.fillText(`${s.charge.toFixed(0)} / 100`, gx, gy + 24 * sc);
+    this.ctx.fillText(`${s.charge.toFixed(0)} / 100`, gx, gy + min(24 * sc, gr * 0.52), gr * 1.45);
     this._tag(gx, floorY + 12 * sc, 'f32(charge)', this.activeToyId === 'caliper_gauge', sc);
 
-    // Catbot peeking from right edge
-    this._drawCatbot(this.w * 0.9, floorY, sc * 0.76, nowS, { mood: s.frost ? 'dizzy' : s.passed ? 'happy' : 'happy' });
+    // Catbot in its dedicated right-hand zone
+    this._drawCatbot(catX, floorY, catSc, nowS, { mood: s.frost ? 'dizzy' : 'happy' });
+
+    this._m2LayoutBounds = {
+      stageW: this.w,
+      shelf: { x: shelfX, w: shelfW },
+      cubbies: cubbyBounds,
+      gauge: { x: gx - gr, w: gr * 2 },
+      catbot: { x: catX - 52 * catSc, w: 90 * catSc },
+    };
 
     // Spilled golden overflow gears
     s.gears.forEach((g) => {
